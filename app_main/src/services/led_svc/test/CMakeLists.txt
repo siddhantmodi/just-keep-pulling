@@ -12,5 +12,6 @@ target_include_directories(app PRIVATE ../inc ../src)
 
 target_sources(app PRIVATE
     ../src/led.cpp
+    src/test_effects.cpp
     src/test_led.cpp
 )

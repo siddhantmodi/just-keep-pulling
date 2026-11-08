@@ -60,8 +60,7 @@ classDiagram
             +on_client_connection(bool) Result
             +on_battery(percent) Result
             +on_sleep(bool) Result
-            +on_blink_step() Result
-            +blinking() bool
+            picks the Look, at 50 %
         }
         class Activity {
             <<manager thread: inactivity>>
@@ -204,11 +203,22 @@ classDiagram
         class ILed {
             <<interface>>
             +init() Result
-            +show(Color) Result
-            +color() Color
+            +show(Look) Result
+            +play_intro(percent) Result
+            +look() Look
         }
         class Led {
-            three Zephyr LEDs (gpio-leds), one color at a time
+            three Zephyr LEDs (pwm-leds on the XIAO)
+            frames on a work item every 20 ms
+        }
+        class Look {
+            +Color color
+            +Effect effect: solid, breathe, blink
+            +uint8 percent
+        }
+        class effects {
+            <<pure functions>>
+            frame(Look, t), intro_frame(t), hue, blend
         }
     }
 
@@ -390,6 +400,8 @@ classDiagram
     IPowerOff <|.. GpioWakeSystemOff
     IMotion <|.. Motion
     ILed <|.. Led
+    ILed ..> Look
+    Led ..> effects
     IMotionSensor <|.. SensorMotion
 
     main ..> IIdentity : identity()
@@ -474,7 +486,7 @@ The power manager's thread reads the battery every 5 s (its timer posts an `Even
 
 The same thread tracks inactivity (`Activity`): a 10 s timer checks for motion and counts idle time, and commands (except battery polls), configuration requests, connections, a measurement starting or stopping, and pulls reset it. The measurement manager publishes a pull (`channels::pull`) when a sample is 2 kg or more from zero, at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 4 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the SoC enters System OFF, woken by the IMU's motion interrupt.
 
-It also drives the status LED (`Indicator`), as Crimpdeq: blue without a client, green with one, red blinking (250 ms on, 750 ms off, on a 250 ms timer) at or below 10 %, and off before sleeping, since GPIOs keep their state in System OFF.
+It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness; and off before sleeping, since the pins keep their state in System OFF. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 
 ## Production wiring
 
@@ -486,7 +498,7 @@ Each component's production file binds the concrete types (see `docs/architectur
 | `measurement_manager::start()` | `Measurement` in `measurement_manager.cpp`, built on first use | `load_cell()`, `client()`, and the device ID as at boot; thread priority 2. Started only if the load cell did |
 | `power_manager::start( pmic_ready )` | `Power`, `Activity` and `Indicator` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks only if the PMIC started), `motion()`, `led()`, `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |
 | `motion_svc::motion()` | `Motion` on `hal::zephyr::SensorMotion` and `GpioWakeSystemOff` | devicetree alias `motion-sensor`: the XIAO's LSM6DS3TR-C (Zephyr's LSM6DSL driver, patched; deferred init after the PMIC's LDO1), its INT1 (P0.06) waking the SoC; or the emulated chip on native_sim |
-| `led_svc::led()` | `Led` on three Zephyr LEDs (`led_dt_spec`, gpio-leds) | devicetree aliases `status-led-red`, `-green`, `-blue`: the XIAO's RGB LED (active low; red P1.22, green P1.24, blue P1.23, as Seeed's current board files), or emulated GPIOs on native_sim |
+| `led_svc::led()` | `Led` on three Zephyr LEDs (`led_dt_spec`) | devicetree aliases `status-led-red`, `-green`, `-blue`: the XIAO's RGB LED on PWM20 (pwm-leds, active low, 1 ms period; red P1.22, green P1.24, blue P1.23), or emulated GPIOs (gpio-leds) on native_sim |
 | `pmic_svc::pmic()` | `Pmic` on `hal::zephyr::Npm13xxCharger` and `RegulatorShipMode` | devicetree aliases `pmic-charger` and `pmic-regulators`: the XIAO's nPM1300 (bit-banged I2C on P1.18/P1.17), or the emulated chip on native_sim |
 | `ble_svc::client()` | `Client` in `ble_svc.cpp`; the GATT services in `tindeq_service.cpp`, `jkp_service.cpp` and `battery_service.cpp` | Bluetooth: advertising as `Progressor_NNNN` (NNNN from the device ID), the Tindeq Progressor, JustKeepPulling (reads `identity()` and `load_cell()`'s sample rate), Device Information and Battery services |
 | `load_cell_svc::load_cell()` | `LoadCell` on `hal::zephyr::Ads1220` | devicetree alias `load-cell-adc`: the ADS1220 on the XIAO's SPI (`/CS` P1.00, `/DRDY` P1.31), or the emulated chip on native_sim |

@@ -11,9 +11,13 @@ namespace power_manager
 {
 
 using led_svc::Color;
+using led_svc::Effect;
 
 fw::Result<> Indicator::start()
 {
+    if( auto ret = led_.play_intro( led_percent ); !ret ) {
+        return ret;
+    }
     return show();
 }
 
@@ -25,39 +29,27 @@ fw::Result<> Indicator::on_client_connection( bool connected )
 
 fw::Result<> Indicator::on_battery( std::uint8_t percent )
 {
-    bool const low = percent <= low_battery_led_percent;
-    if( low && !low_battery_ ) {
-        step_ = 0; // start a blink with the LED on
-    }
-    low_battery_ = low;
+    low_battery_ = percent <= low_battery_led_percent;
     return show();
 }
 
 fw::Result<> Indicator::on_sleep( bool sleeping )
 {
     sleeping_ = sleeping;
-    step_ = 0;
-    return show();
-}
-
-fw::Result<> Indicator::on_blink_step()
-{
-    step_ = ( step_ + 1 ) % blink_steps;
     return show();
 }
 
 fw::Result<> Indicator::show()
 {
-    Color color = connected_ ? Color::green : Color::blue;
+    led_svc::Look look{ .color = Color::blue, .effect = Effect::breathe, .percent = led_percent };
     if( sleeping_ ) {
-        color = Color::off;
+        look = {};
     } else if( low_battery_ ) {
-        color = step_ == 0 ? Color::red : Color::off;
+        look = { .color = Color::red, .effect = Effect::blink, .percent = led_percent };
+    } else if( connected_ ) {
+        look = { .color = Color::green, .effect = Effect::solid, .percent = led_percent };
     }
-    if( color == led_.color() ) {
-        return {};
-    }
-    return led_.show( color );
+    return led_.show( look );
 }
 
 } // namespace power_manager

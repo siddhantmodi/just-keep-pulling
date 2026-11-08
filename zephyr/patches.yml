@@ -31,3 +31,14 @@ patches:
       The XIAO nRF54LM20A's OpenOCD load left the image's last RRAM line
       unprogrammed. Backport of Zephyr ca77b788f93a; drop once NCS's
       Zephyr includes it.
+  - path: zephyr/0003-drivers-pwm-nrfx-set-idle-out-on-pwm_resume.patch
+    sha256sum: 72ff5bf47c93567c9ae2e383d76e3ee7c9ad5637e01e8469e3c573c457f7affe
+    module: deps/zephyr
+    author: Bjarki Arge Andreasen
+    email: bjarki.andreasen@nordicsemi.no
+    date: 2026-08-04
+    upstreamable: false
+    comments: |
+      Inverted PWM channels (the XIAO's active-low LED) glitched on when
+      all channels went idle. Backport of Zephyr 27c1c52377ef; drop once
+      NCS's Zephyr includes it.

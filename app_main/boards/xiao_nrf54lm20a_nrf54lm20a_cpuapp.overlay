@@ -14,27 +14,44 @@
 		pmic-charger = &pmic_charger;
 		pmic-regulators = &pmic_regulators;
 		motion-sensor = &lsm6ds3tr_c;
-		status-led-red = &red_led;
-		status-led-green = &green_led;
-		status-led-blue = &blue_led;
+		status-led-red = &pwm_led0;
+		status-led-blue = &pwm_led1;
+		status-led-green = &pwm_led2;
+	};
+
+	/* Drives the same pins as the PWM LEDs. */
+	leds {
+		status = "disabled";
 	};
 };
 
 /*
- * The RGB LED as Seeed's current board files have it: active low, red on
- * P1.22 and blue on P1.23 (NCS's copy has them active high and swapped).
- * The PWM LED nodes are not used here and are left as they are.
+ * The RGB LED on PWM20: red P1.22, blue P1.23, green P1.24, active low. Seeed's
+ * nodes have normal polarity and a 20 ms period, which flickers when dim.
  */
-&red_led {
-	gpios = <&gpio1 22 GPIO_ACTIVE_LOW>;
+&pwm_led0 {
+	pwms = <&pwm20 0 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
 };
 
-&green_led {
-	gpios = <&gpio1 24 GPIO_ACTIVE_LOW>;
+&pwm_led1 {
+	pwms = <&pwm20 1 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
 };
 
-&blue_led {
-	gpios = <&gpio1 23 GPIO_ACTIVE_LOW>;
+&pwm_led2 {
+	pwms = <&pwm20 2 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
+};
+
+/* Pins idle high (LED off) from boot, before the app's first write. */
+&pwm20_default {
+	group1 {
+		nordic,invert;
+	};
+};
+
+&pwm20_sleep {
+	group1 {
+		nordic,invert;
+	};
 };
 
 /*

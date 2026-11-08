@@ -105,11 +105,6 @@ void on_activity_timer( k_timer * /*timer*/ )
     post( Event::of( Event::Type::activity_check ) );
 }
 
-void on_blink_timer( k_timer * /*timer*/ )
-{
-    post( Event::of( Event::Type::blink_step ) );
-}
-
 /**
  * @brief zbus listener: runs in the publisher's thread with the channel locked,
  *        so it only copies the message into the event queue and returns.
@@ -135,7 +130,6 @@ void on_message( const zbus_channel *chan )
 
 K_TIMER_DEFINE( power_manager_battery_timer, on_battery_timer, nullptr );
 K_TIMER_DEFINE( power_manager_activity_timer, on_activity_timer, nullptr );
-K_TIMER_DEFINE( power_manager_blink_timer, on_blink_timer, nullptr );
 
 ZBUS_LISTENER_DEFINE( power_manager_listener, on_message );
 ZBUS_CHAN_ADD_OBS( progressor_command_chan, power_manager_listener, 0 );
@@ -151,21 +145,6 @@ namespace
 void schedule_battery_check()
 {
     k_timer_start( &power_manager_battery_timer, K_MSEC( power().next_check().count() ), K_NO_WAIT );
-}
-
-/** @brief Run the blink timer exactly while the indicator blinks. */
-void update_blink_timer()
-{
-    static bool running = false;
-    if( indicator().blinking() != running ) {
-        running = indicator().blinking();
-        if( running ) {
-            auto const step = K_MSEC( power_manager::blink_step.count() );
-            k_timer_start( &power_manager_blink_timer, step, step );
-        } else {
-            k_timer_stop( &power_manager_blink_timer );
-        }
-    }
 }
 
 fw::Result<> handle( const Event &event )
@@ -196,8 +175,6 @@ fw::Result<> handle( const Event &event )
         return {};
     case Event::Type::battery:
         return indicator().on_battery( event.percent );
-    case Event::Type::blink_step:
-        return indicator().on_blink_step();
     }
     return {};
 }
@@ -212,7 +189,6 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
         if( auto ret = handle( *event ); !ret ) {
             LOG_ERR( "event %u failed: %d", static_cast<unsigned>( event->type ), fw::err::to_zephyr( ret.error() ) );
         }
-        update_blink_timer();
         if( auto const dropped = dropped_events.exchange( 0, std::memory_order_relaxed ); dropped != 0 ) {
             LOG_WRN( "event queue full, %u events dropped", static_cast<unsigned>( dropped ) );
         }

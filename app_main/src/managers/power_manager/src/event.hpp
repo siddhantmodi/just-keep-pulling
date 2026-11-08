@@ -29,7 +29,6 @@ struct Event {
         measurement_state, // a measurement started or stopped (active)
         pull,              // someone pulled on the load cell while measuring
         battery,           // a battery reading was published (percent)
-        blink_step,        // blink timer
     };
 
     Type type;

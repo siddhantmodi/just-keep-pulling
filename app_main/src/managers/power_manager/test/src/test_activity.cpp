@@ -89,11 +89,12 @@ TEST_F( ActivityTest, SavesTheGaugeBeforeSleeping )
 TEST_F( ActivityTest, TurnsTheLedOffToSleepAndBackOnIfItCannot )
 {
     idle_for( 230s );
-    ON_CALL( led_, color() ).WillByDefault( Return( led_svc::Color::green ) ); // so both writes are needed
     testing::InSequence const in_order;
-    EXPECT_CALL( led_, show( led_svc::Color::off ) ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_CALL( led_, show( led_svc::Look{} ) ).WillOnce( Return( fw::Result<>{} ) );
     EXPECT_CALL( motion_, sleep_until_moved() ).WillOnce( Return( std::unexpected( std::errc::not_supported ) ) );
-    EXPECT_CALL( led_, show( led_svc::Color::blue ) ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_CALL( led_,
+                 show( led_svc::Look{ .color = led_svc::Color::blue, .effect = led_svc::Effect::breathe, .percent = power_manager::led_percent } ) )
+        .WillOnce( Return( fw::Result<>{} ) );
 
     EXPECT_FALSE( activity_.check() );
 }

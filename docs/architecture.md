@@ -139,7 +139,7 @@ Tests construct a fresh instance per test with mocks: no singleton reset, no lin
 | `ble_svc` | `identity_svc::identity()`, `load_cell_svc::load_cell()` (the thread-safe sample rate only, for the JustKeepPulling service), channels `progressor_command`, `config_command` and `client_connection` (out), `battery` and `calibration_state` (in) |
 | `measurement_manager` | `load_cell_svc::load_cell()`, `ble_svc::client()`, `identity_svc::identity()`, channels `progressor_command`, `config_command` and `client_connection` (in), `measurement_state`, `calibration_state` and `pull` (out), `battery` (read) |
 | `motion_svc` | `motion-sensor` (the IMU and its interrupt pin) |
-| `led_svc` | `status-led-red`, `status-led-green`, `status-led-blue` (GPIO) |
+| `led_svc` | `status-led-red`, `status-led-green`, `status-led-blue` (PWM on the XIAO, GPIO on native_sim) |
 | `power_manager` | `pmic_svc::pmic()`, `motion_svc::motion()`, `led_svc::led()`, `ble_svc::client()`, settings key `power/gauge`, channel `battery` (out, and in for the LED), channels `progressor_command`, `config_command`, `client_connection`, `measurement_state` and `pull` (in) |
 | `debug_shell` | `identity_svc::identity()`, `load_cell_svc::load_cell()` (the thread-safe sample rate only), channel `battery` (read), channels `progressor_command` and `config_command` (out) |
 | `emulated_load` | `load-cell-adc` (the ADS1220 emulator), `sw0` (the user button) |
@@ -148,7 +148,7 @@ Tests construct a fresh instance per test with mocks: no singleton reset, no lin
 
 A missing feature in an upstream driver is added to that driver, written to be submitted upstream, rather than worked around with a driver of our own. Until it is merged and in the NCS version we use, the change is carried as a patch: `zephyr/patches/` holds the files and `zephyr/patches.yml` lists them (Zephyr's `west patch` format), and `west_setup.sh` reverts and re-applies them around every `west update`. Each patch includes what upstream would ask for: an emulator and a test where the subsystem has them, and a commit message ready for the PR (add a `Signed-off-by` when submitting). Drivers for chips Zephyr has no driver for live in `drivers/`. A fix already upstream but not yet in our NCS version is carried the same way, as a backport (`upstreamable: false`).
 
-Carried now: the LSM6DSL motion (wake-up) trigger, used to sleep when idle and wake on motion; and a backport of Zephyr's fix to the XIAO nRF54LM20A's OpenOCD flashing, which left the image's last RRAM line unprogrammed.
+Carried now: the LSM6DSL motion (wake-up) trigger, used to sleep when idle and wake on motion; a backport of Zephyr's fix to the XIAO nRF54LM20A's OpenOCD flashing, which left the image's last RRAM line unprogrammed; and a backport of Zephyr's fix to nRF54L PWM idle levels, without which the active-low status LED flashed when every channel went to 0 %.
 
 ## Build variants
 
