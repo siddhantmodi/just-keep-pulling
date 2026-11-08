@@ -131,8 +131,8 @@
 	cs-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
 
 	/*
-	 * Wire its supply to an always-on rail (BUCK2's 3.3 V, which powers the
-	 * nRF54), not a PMIC-switched one such as LDO1: it initializes (POST_KERNEL
+	 * Supplied from the header's 3V3 (3V3_OUT, a TPS628438 always on from
+	 * VSYS), not a PMIC-switched rail such as LDO1: it initializes (POST_KERNEL
 	 * 80) before the PMIC's regulators (91/92), and powers itself down between
 	 * measurements.
 	 */
@@ -143,6 +143,12 @@
 		drdy-gpios = <&gpio1 31 GPIO_ACTIVE_LOW>;
 		low-side-power-switch;
 	};
+};
+
+/* The on-board 8 MB NOR flash is unused; enabled only so runtime PM keeps it in deep power-down. */
+&py25q64 {
+	status = "okay";
+	zephyr,pm-device-runtime-auto;
 };
 
 /*
