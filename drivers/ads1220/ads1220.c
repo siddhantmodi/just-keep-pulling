@@ -52,6 +52,7 @@ struct ads1220_data {
     struct k_spinlock lock;
     uint64_t ready_us; /* when the pending conversion signalled /DRDY */
     uint32_t lost;     /* conversions overwritten before they were read, since start */
+    bool settling;     /* the next /DRDY is the first conversion since start */
     bool started;
 };
 
@@ -137,6 +138,7 @@ int ads1220_start( const struct device *dev, uint16_t samples_per_second )
     K_SPINLOCK( &data->lock )
     {
         data->lost = 0;
+        data->settling = true;
     }
     ret = send_command( dev, CMD_START );
     if( ret < 0 ) {
@@ -212,18 +214,26 @@ static uint64_t now_us( void )
 static void drdy_handler( const struct device *port, struct gpio_callback *cb, uint32_t pins )
 {
     struct ads1220_data *data = CONTAINER_OF( cb, struct ads1220_data, drdy_cb );
+    bool ready = false;
 
     ARG_UNUSED( port );
     ARG_UNUSED( pins );
     /* Time the conversion here, not when a thread gets round to reading it. */
     K_SPINLOCK( &data->lock )
     {
-        if( k_sem_count_get( &data->drdy_sem ) > 0 ) {
-            data->lost++; /* the previous conversion was never read */
+        if( data->settling ) {
+            data->settling = false; /* dropped: the input was still settling after the switch closed */
+        } else {
+            if( k_sem_count_get( &data->drdy_sem ) > 0 ) {
+                data->lost++; /* the previous conversion was never read */
+            }
+            data->ready_us = now_us();
+            ready = true;
         }
-        data->ready_us = now_us();
     }
-    k_sem_give( &data->drdy_sem );
+    if( ready ) {
+        k_sem_give( &data->drdy_sem );
+    }
 }
 
 static int ads1220_init( const struct device *dev )

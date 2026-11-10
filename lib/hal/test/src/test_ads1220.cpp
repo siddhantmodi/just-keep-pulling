@@ -46,8 +46,8 @@ protected:
         ads1220_emul_set_raw( emulator, 0 );
     }
 
-    /** @brief Long enough for a conversion at any rate (20 SPS = 50 ms). */
-    static constexpr std::chrono::microseconds timeout = 100ms;
+    /** @brief Long enough for the first read at any rate: two conversions at 20 SPS (50 ms each). */
+    static constexpr std::chrono::microseconds timeout = 150ms;
 
     hal::zephyr::Ads1220 adc_{ DEVICE_DT_GET( DT_NODELABEL( load_cell_adc ) ) };
 };
@@ -86,12 +86,27 @@ TEST_F( Ads1220Test, ReadReturnsSignedTwentyFourBitSamples )
     }
 }
 
+TEST_F( Ads1220Test, DropsTheFirstConversionAfterEachStart )
+{
+    ads1220_emul_set_source( emulator, ten_per_conversion, nullptr );
+
+    for( int start = 0; start < 2; ++start ) {
+        ASSERT_TRUE( adc_.start( SampleRate::sps1000 ) );
+        auto sample = adc_.read( timeout );
+
+        ASSERT_TRUE( sample );
+        EXPECT_EQ( sample->raw, 10 );
+        EXPECT_EQ( adc_.lost_samples(), 0U );
+        ASSERT_TRUE( adc_.stop() );
+    }
+}
+
 TEST_F( Ads1220Test, ReadsEveryConversionInOrderAtFullRate )
 {
     ads1220_emul_set_source( emulator, ten_per_conversion, nullptr );
     ASSERT_TRUE( adc_.start( SampleRate::sps1000 ) );
 
-    for( std::int32_t expected = 0; expected < 500; expected += 10 ) {
+    for( std::int32_t expected = 10; expected < 500; expected += 10 ) {
         auto sample = adc_.read( timeout );
 
         ASSERT_TRUE( sample );
@@ -150,7 +165,7 @@ TEST_F( Ads1220Test, CountsSamplesOverwrittenBeforeBeingRead )
 
     ASSERT_TRUE( sample );
     EXPECT_EQ( adc_.lost_samples(), 4U );
-    EXPECT_EQ( sample->raw, 50 ); // the newest conversion
+    EXPECT_EQ( sample->raw, 60 ); // the newest conversion
 
     ASSERT_TRUE( adc_.start( SampleRate::sps1000 ) );
     EXPECT_EQ( adc_.lost_samples(), 0U ); // reset by start

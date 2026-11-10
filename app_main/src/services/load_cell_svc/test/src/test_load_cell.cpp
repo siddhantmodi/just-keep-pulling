@@ -116,12 +116,13 @@ TEST_F( LoadCellTest, ReadAppliesTareAndFactorAndKeepsTimestampAndCode )
     EXPECT_EQ( sample->raw, raw_ );
 }
 
-TEST_F( LoadCellTest, TareWhileStoppedSamplesBrieflyAtTheDefaultRate )
+TEST_F( LoadCellTest, TareWhileStoppedSamplesBrieflyAtTheConfiguredRate )
 {
     ASSERT_TRUE( load_cell_.init() );
+    ASSERT_TRUE( load_cell_.set_sample_rate( SampleRate::sps1000 ) );
     InSequence sequence;
-    EXPECT_CALL( adc_, start( load_cell_svc::default_rate ) );
-    EXPECT_CALL( adc_, read( _ ) ).Times( 35 ); // 175 SPS x 200 ms
+    EXPECT_CALL( adc_, start( SampleRate::sps1000 ) );
+    EXPECT_CALL( adc_, read( _ ) ).Times( 200 ); // 1000 SPS x 200 ms
     EXPECT_CALL( adc_, stop() );
 
     ASSERT_TRUE( load_cell_.tare() );

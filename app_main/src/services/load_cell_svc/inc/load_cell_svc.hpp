@@ -60,7 +60,7 @@ public:
     /**
      * @brief Zero the scale: the average reading over 200 ms becomes the
      *        no-load offset. Samples at the running rate, or briefly at the
-     *        default rate when stopped.
+     *        configured rate when stopped: the zero differs slightly between rates.
      */
     [[nodiscard]] virtual fw::Result<> tare() = 0;
 

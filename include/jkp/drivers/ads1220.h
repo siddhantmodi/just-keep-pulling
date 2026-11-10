@@ -34,7 +34,9 @@ struct ads1220_sample {
 };
 
 /**
- * @brief Start continuous conversions. Resets the lost-sample count.
+ * @brief Start continuous conversions. Resets the lost-sample count. The first
+ *        conversion is dropped: the input is still settling after the low-side
+ *        switch closes.
  *
  * @param samples_per_second One of the normal-mode rates: 20, 45, 90, 175, 330, 600 or 1000.
  * @retval -ENOTSUP for any other rate.

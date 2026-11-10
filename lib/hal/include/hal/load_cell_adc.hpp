@@ -44,7 +44,7 @@ inline constexpr std::array all_sample_rates{ SampleRate::sps20,  SampleRate::sp
     return std::to_underlying( rate );
 }
 
-/** @brief How long a read waits for the next conversion: two periods plus a margin for scheduling. */
+/** @brief How long a read waits for the next conversion: two periods (the first after a start is dropped) plus a margin for scheduling. */
 [[nodiscard]] constexpr std::chrono::microseconds read_timeout( SampleRate rate ) noexcept
 {
     return std::chrono::microseconds{ ( 2'000'000 / samples_per_second( rate ) ) + 20'000 };

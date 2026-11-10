@@ -139,7 +139,7 @@ fw::Result<double> LoadCell::average_raw( hal::SampleRate rate, std::chrono::mil
 
 fw::Result<> LoadCell::tare()
 {
-    auto average = average_raw( running_rate_.value_or( default_rate ), tare_duration );
+    auto average = average_raw( running_rate_.value_or( configured_rate_.load() ), tare_duration );
     if( !average ) {
         LOG_ERR( "tare failed: %d", fw::err::to_zephyr( average.error() ) );
         return std::unexpected( average.error() );
