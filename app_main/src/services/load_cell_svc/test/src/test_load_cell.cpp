@@ -40,6 +40,7 @@ protected:
     {
         ASSERT_TRUE( fw::settings::init() );
         (void)fw::settings::erase( load_cell_svc::factor_key );
+        (void)fw::settings::erase( load_cell_svc::points_key );
         (void)fw::settings::erase( load_cell_svc::rate_key );
         // The mocked ADC reads raw_ with an increasing timestamp.
         ON_CALL( adc_, read( _ ) )
@@ -54,6 +55,7 @@ protected:
     void TearDown() override
     {
         (void)fw::settings::erase( load_cell_svc::factor_key );
+        (void)fw::settings::erase( load_cell_svc::points_key );
         (void)fw::settings::erase( load_cell_svc::rate_key );
     }
 
@@ -183,7 +185,7 @@ TEST_F( LoadCellTest, ARepeatedLoadWaitsForAnotherBeforeFitting )
     EXPECT_NEAR( load_cell_.calibration_factor(), 0.109F, 1e-5F );
 }
 
-TEST_F( LoadCellTest, FailedFitClearsPointsAndKeepsTheFactor )
+TEST_F( LoadCellTest, AFailedFitDropsTheNewPointAndKeepsTheRest )
 {
     ASSERT_TRUE( load_cell_.init() );
     set_load( 0.0 );
@@ -193,20 +195,121 @@ TEST_F( LoadCellTest, FailedFitClearsPointsAndKeepsTheFactor )
     EXPECT_EQ( load_cell_.add_calibration_point( 20.0F ).error(), std::errc::invalid_argument );
 
     EXPECT_FLOAT_EQ( load_cell_.calibration_factor(), calibration::default_factor );
-    EXPECT_EQ( load_cell_.add_calibration_point( 0.0F ), 1U ); // starting over
+    EXPECT_EQ( load_cell_.calibration_points().size(), 1U );
+    set_load( 20.0 );
+    EXPECT_EQ( load_cell_.add_calibration_point( 20.0F ), 2U );
+    EXPECT_NEAR( load_cell_.calibration_factor(), 0.109F, 1e-5F );
 }
 
-TEST_F( LoadCellTest, CountsTheCalibrationPoints )
+TEST_F( LoadCellTest, HoldsThePointsInTheOrderAdded )
 {
     ASSERT_TRUE( load_cell_.init() );
     set_load( 0.0 );
     ASSERT_TRUE( load_cell_.add_calibration_point( 0.0F ) );
     set_load( 20.0 );
     ASSERT_TRUE( load_cell_.add_calibration_point( 20.0F ) );
-    EXPECT_EQ( load_cell_.calibration_points(), 2U );
+
+    auto const points = load_cell_.calibration_points();
+    ASSERT_EQ( points.size(), 2U );
+    EXPECT_DOUBLE_EQ( points[0].raw, 1000.0 );
+    EXPECT_FLOAT_EQ( points[0].kg, 0.0F );
+    EXPECT_NEAR( points[1].raw, 1000.0 + ( 20.0 * codes_per_kg ), 1.0 );
+    EXPECT_FLOAT_EQ( points[1].kg, 20.0F );
 
     ASSERT_TRUE( load_cell_.reset_calibration() );
-    EXPECT_EQ( load_cell_.calibration_points(), 0U );
+    EXPECT_TRUE( load_cell_.calibration_points().empty() );
+}
+
+TEST_F( LoadCellTest, RemovingAPointRefitsFromTheRest )
+{
+    ASSERT_TRUE( load_cell_.init() );
+    set_load( 0.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 0.0F ) );
+    set_load( 20.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 20.0F ) );
+    set_load( 25.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 30.0F ) ); // the wrong weight entered
+    ASSERT_GT( load_cell_.calibration_factor(), 0.11F );
+
+    EXPECT_EQ( load_cell_.remove_calibration_point( 2 ), 2U );
+
+    EXPECT_NEAR( load_cell_.calibration_factor(), 0.109F, 1e-5F );
+    EXPECT_FLOAT_EQ( load_cell_.calibration_points().back().kg, 20.0F );
+    auto saved = fw::settings::load<float>( load_cell_svc::factor_key );
+    ASSERT_TRUE( saved );
+    EXPECT_FLOAT_EQ( *saved, load_cell_.calibration_factor() );
+}
+
+TEST_F( LoadCellTest, RemovingAPointKeepsTheOrderOfTheOthers )
+{
+    ASSERT_TRUE( load_cell_.init() );
+    for( float const kg : { 0.0F, 10.0F, 20.0F } ) {
+        set_load( kg );
+        ASSERT_TRUE( load_cell_.add_calibration_point( kg ) );
+    }
+
+    ASSERT_EQ( load_cell_.remove_calibration_point( 0 ), 2U );
+
+    auto const points = load_cell_.calibration_points();
+    EXPECT_FLOAT_EQ( points[0].kg, 10.0F );
+    EXPECT_FLOAT_EQ( points[1].kg, 20.0F );
+}
+
+TEST_F( LoadCellTest, ARemovalLeavingTooFewLoadsKeepsTheFactor )
+{
+    ASSERT_TRUE( load_cell_.init() );
+    set_load( 0.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 0.0F ) );
+    set_load( 20.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 20.0F ) );
+    float const factor = load_cell_.calibration_factor();
+
+    EXPECT_EQ( load_cell_.remove_calibration_point( 1 ), 1U );
+
+    EXPECT_FLOAT_EQ( load_cell_.calibration_factor(), factor );
+}
+
+TEST_F( LoadCellTest, RemovalRejectsAnIndexPastThePoints )
+{
+    ASSERT_TRUE( load_cell_.init() );
+    set_load( 0.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 0.0F ) );
+
+    EXPECT_EQ( load_cell_.remove_calibration_point( 1 ).error(), std::errc::invalid_argument );
+    EXPECT_EQ( load_cell_.calibration_points().size(), 1U );
+}
+
+TEST_F( LoadCellTest, PointsSurviveARebootAndJoinTheNextFit )
+{
+    ASSERT_TRUE( load_cell_.init() );
+    set_load( 0.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 0.0F ) );
+    set_load( 20.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 20.0F ) );
+
+    load_cell_svc::LoadCell rebooted{ adc_ };
+    ASSERT_TRUE( rebooted.init() );
+
+    ASSERT_EQ( rebooted.calibration_points().size(), 2U );
+    EXPECT_FLOAT_EQ( rebooted.calibration_points()[1].kg, 20.0F );
+    set_load( 40.0 );
+    EXPECT_EQ( rebooted.add_calibration_point( 40.0F ), 3U );
+}
+
+TEST_F( LoadCellTest, IgnoresUnusableSavedPoints )
+{
+    load_cell_svc::StoredPoints corrupt{};
+    corrupt.count = load_cell_svc::max_calibration_points + 1;
+    ASSERT_TRUE( fw::settings::save( load_cell_svc::points_key, corrupt ) );
+    ASSERT_TRUE( load_cell_.init() );
+    EXPECT_TRUE( load_cell_.calibration_points().empty() );
+
+    load_cell_svc::StoredPoints negative{};
+    negative.count = 1;
+    negative.points[0] = { .raw = 1000.0, .kg = -5.0F };
+    ASSERT_TRUE( fw::settings::save( load_cell_svc::points_key, negative ) );
+    ASSERT_TRUE( load_cell_.init() );
+    EXPECT_TRUE( load_cell_.calibration_points().empty() );
 }
 
 TEST_F( LoadCellTest, RejectsInvalidCalibrationWeights )
@@ -239,6 +342,17 @@ TEST_F( LoadCellTest, ResetCalibrationRestoresDefaultAndErasesSavedFactor )
 
     EXPECT_FLOAT_EQ( load_cell_.calibration_factor(), calibration::default_factor );
     EXPECT_EQ( fw::settings::load<float>( load_cell_svc::factor_key ).error(), std::errc::no_such_file_or_directory );
+}
+
+TEST_F( LoadCellTest, ResetCalibrationErasesTheSavedPoints )
+{
+    ASSERT_TRUE( load_cell_.init() );
+    set_load( 0.0 );
+    ASSERT_TRUE( load_cell_.add_calibration_point( 0.0F ) );
+
+    ASSERT_TRUE( load_cell_.reset_calibration() );
+
+    EXPECT_EQ( fw::settings::load<load_cell_svc::StoredPoints>( load_cell_svc::points_key ).error(), std::errc::no_such_file_or_directory );
 }
 
 TEST_F( LoadCellTest, AveragingFailureRestoresStoppedState )

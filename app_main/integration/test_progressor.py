@@ -2,7 +2,9 @@
 """app_main as a Tindeq Progressor, end to end: a Bumble central does what the Tindeq app does.
 
 The emulated ADS1220 reads a constant 0 codes, which the boot-time tare zeroes,
-so streamed weights are 0 kg; the maths is unit tested. The emulated nPM1300's
+so streamed weights are 0 kg and calibration points all measure 0 codes; the
+maths is unit tested. Crimpdeq's commands are written as its app writes them:
+the opcode, then the value without a length byte. The emulated nPM1300's
 battery reads 3750 mV, so the low-battery power-off is unit tested too.
 Fixtures (device, peer) are in conftest.py.
 """
@@ -33,8 +35,26 @@ SHUTDOWN = b"\x6e"
 SAMPLE_BATTERY = b"\x6f"
 GET_PROGRESSOR_ID = b"\x70"
 
+ADD_CALIBRATION_POINT = b"\x69"
+GET_CALIBRATION = b"\x72"
+DEFAULT_CALIBRATION = b"\x74"
+SET_SAMPLE_RATE = b"\x75"
+GET_SAMPLE_RATE = b"\x76"
+GET_BATTERY_STATUS = b"\x77"
+REMOVE_CALIBRATION_POINT = b"\x78"
+
 COMMAND_RESPONSE = 0x00
 WEIGHT_MEASUREMENT = 0x01
+CALIBRATION_FACTOR = 0x05
+CALIBRATION_POINT = 0x06
+SAMPLE_RATE = 0x07
+BATTERY_STATUS = 0x08
+CALIBRATION_POINT_REMOVED = 0x09
+
+# calibration::default_factor, as an f32.
+DEFAULT_FACTOR = struct.unpack("<f", struct.pack("<f", 0.109))[0]
+# The emulated nPM1300's state of charge (native_sim's CurveGauge at 3750 mV).
+EMULATED_BATTERY_PERCENT = 25
 
 # The emulated nPM1300's battery (app_main/boards/native_sim.overlay), as the power manager last read it.
 EMULATED_BATTERY_MV = 3750
@@ -200,13 +220,74 @@ async def test_commands_are_answered_while_measuring(client):
     await drain(client)
 
 
+def decoded(notification: bytes) -> tuple[int, tuple]:
+    """(response code, values) of one of Crimpdeq's responses."""
+    code, length = notification[0], notification[1]
+    assert length == len(notification) - 2
+    formats = {CALIBRATION_FACTOR: "<f", CALIBRATION_POINT: "<ff", SAMPLE_RATE: "<H", BATTERY_STATUS: "<BB", CALIBRATION_POINT_REMOVED: "<B"}
+    return code, struct.unpack(formats[code], notification[2:])
+
+
+async def calibration_after(client: Client, command: bytes, timeout: float = 5.0) -> list[tuple[int, tuple]]:
+    """Write @command, then decode the responses until none comes for a second."""
+    await client.write(command)
+    first = await client.next_notification(timeout=timeout)
+    return [decoded(first)] + [decoded(n) for n in await drain(client, quiet=1.0)]
+
+
 @pytest.mark.asyncio
-async def test_calibration_is_not_on_the_progressor_service(client, ble_dut):
-    # 0x69 is a Progressor command (Crimpdeq used it for calibration points);
-    # calibration is on the JustKeepPulling service (test_justkeeppulling.py).
-    await client.write(b"\x69" + struct.pack("<f", 20.0))
-    await wait_for_log(ble_dut, r"unsupported opcode 0x69 ignored")
-    assert await drain(client) == []
+async def test_crimpdeq_calibration_starts_with_the_default_factor(client):
+    assert await calibration_after(client, GET_CALIBRATION) == [(CALIBRATION_FACTOR, (DEFAULT_FACTOR,))]
+
+
+@pytest.mark.asyncio
+async def test_crimpdeq_calibration_points_are_added_reported_and_removed(client, ble_dut):
+    # Averaged over 1.25 s, then the calibration follows: the factor, then the point (0 codes, 0 kg).
+    assert await calibration_after(client, ADD_CALIBRATION_POINT + struct.pack("<f", 0.0)) == [
+        (CALIBRATION_FACTOR, (DEFAULT_FACTOR,)),
+        (CALIBRATION_POINT, (0.0, 0.0)),
+    ]
+
+    # The emulated load cell reads the same under 20 kg: no factor fits, so that point is dropped.
+    await client.write(ADD_CALIBRATION_POINT + struct.pack("<f", 20.0))
+    await wait_for_log(ble_dut, r"calibration fit failed")
+    assert await calibration_after(client, GET_CALIBRATION) == [(CALIBRATION_FACTOR, (DEFAULT_FACTOR,)), (CALIBRATION_POINT, (0.0, 0.0))]
+
+    assert await calibration_after(client, REMOVE_CALIBRATION_POINT + b"\x00") == [
+        (CALIBRATION_FACTOR, (DEFAULT_FACTOR,)),
+        (CALIBRATION_POINT_REMOVED, (1,)),
+    ]
+    assert await calibration_after(client, REMOVE_CALIBRATION_POINT + b"\x00") == [(CALIBRATION_POINT_REMOVED, (0,))]
+
+
+@pytest.mark.asyncio
+async def test_crimpdeq_default_calibration_clears_the_points(client):
+    await calibration_after(client, ADD_CALIBRATION_POINT + struct.pack("<f", 0.0))
+
+    assert await calibration_after(client, DEFAULT_CALIBRATION) == [(CALIBRATION_FACTOR, (DEFAULT_FACTOR,))]
+
+
+@pytest.mark.asyncio
+async def test_crimpdeq_sample_rate_is_set_saved_and_read(client):
+    assert await calibration_after(client, GET_SAMPLE_RATE) == [(SAMPLE_RATE, (175,))]
+    assert await calibration_after(client, SET_SAMPLE_RATE + struct.pack("<H", 1000)) == [(SAMPLE_RATE, (1000,))]
+    # An unsupported rate keeps the rate, and the reply says which.
+    assert await calibration_after(client, SET_SAMPLE_RATE + struct.pack("<H", 100)) == [(SAMPLE_RATE, (1000,))]
+
+    await client.write(START_MEASUREMENT)
+    first, second = (await stream(client, 2))[:2]
+    # The emulator's timer rounds its period up to whole ticks.
+    assert 1000 <= second[1] - first[1] < 1200
+    await client.write(STOP_MEASUREMENT)
+    await drain(client)
+
+
+@pytest.mark.asyncio
+async def test_crimpdeq_battery_status_is_the_charge_and_whether_charging(client):
+    [(code, (percent, charging))] = await calibration_after(client, GET_BATTERY_STATUS)
+    assert code == BATTERY_STATUS
+    assert percent == EMULATED_BATTERY_PERCENT
+    assert charging in (0, 1)
 
 
 @pytest.mark.asyncio

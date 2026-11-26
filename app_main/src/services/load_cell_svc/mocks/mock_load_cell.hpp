@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <fw/error.hpp>
 #include <gmock/gmock.h>
+#include <span>
 
 namespace load_cell_svc
 {
@@ -30,8 +31,9 @@ public:
     MOCK_METHOD( std::uint32_t, lost_samples, (), ( const, override ) );
     MOCK_METHOD( fw::Result<>, tare, (), ( override ) );
     MOCK_METHOD( fw::Result<std::size_t>, add_calibration_point, ( float kg ), ( override ) );
+    MOCK_METHOD( fw::Result<std::size_t>, remove_calibration_point, ( std::size_t index ), ( override ) );
     MOCK_METHOD( fw::Result<>, reset_calibration, (), ( override ) );
-    MOCK_METHOD( std::size_t, calibration_points, (), ( const, override ) );
+    MOCK_METHOD( std::span<const calibration::Point>, calibration_points, (), ( const, override ) );
     MOCK_METHOD( float, calibration_factor, (), ( const, override ) );
 };
 

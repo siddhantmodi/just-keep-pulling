@@ -125,7 +125,16 @@ TEST_F( ActivityTest, BatteryPollsDoNotKeepItAwake )
 {
     idle_for( 200s );
     activity_.on_command( Opcode::sample_battery );
+    activity_.on_command( Opcode::get_battery_status );
+    activity_.on_command( Opcode::get_sample_rate );
     EXPECT_EQ( activity_.idle(), 200s );
+}
+
+TEST_F( ActivityTest, CalibrationCommandsKeepItAwake )
+{
+    idle_for( 200s );
+    activity_.on_command( Opcode::add_calibration_point );
+    EXPECT_EQ( activity_.idle(), 0s );
 }
 
 TEST_F( ActivityTest, AMeasurementStartingOrStoppingKeepsItAwake )

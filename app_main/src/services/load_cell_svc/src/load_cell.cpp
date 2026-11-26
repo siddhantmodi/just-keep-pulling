@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <expected>
 #include <fw/settings.hpp>
+#include <iterator>
 #include <system_error>
 
 LOG_MODULE_REGISTER( load_cell_svc, CONFIG_APP_LOAD_CELL_SVC_LOG_LEVEL );
@@ -39,6 +41,7 @@ fw::Result<> LoadCell::init()
     } else {
         factor_ = *stored;
     }
+    load_points();
 
     // Saved as samples per second, so the stored value does not depend on the enum.
     auto saved_rate = fw::settings::load<std::uint16_t>( rate_key );
@@ -168,22 +171,49 @@ fw::Result<std::size_t> LoadCell::add_calibration_point( float kg )
     LOG_INF( "calibration point %u: %d codes at %d g", static_cast<unsigned>( points.size() ), static_cast<int>( *average ),
              static_cast<int>( kg * 1000.0F ) );
     // A slope needs two different loads: until then, keep the points (e.g. 0 kg measured twice).
-    if( !calibration::has_two_loads( points ) ) {
-        return ++point_count_;
+    if( calibration::has_two_loads( points ) ) {
+        auto factor = calibration::fit_factor( points );
+        if( !factor ) {
+            LOG_ERR( "calibration fit failed (%d), point dropped", fw::err::to_zephyr( factor.error() ) );
+            return std::unexpected( factor.error() );
+        }
+        if( auto ret = fw::settings::save( factor_key, *factor ); !ret ) {
+            LOG_ERR( "calibration factor not saved, point dropped: %d", fw::err::to_zephyr( ret.error() ) );
+            return std::unexpected( ret.error() );
+        }
+        factor_ = *factor;
     }
+    ++point_count_;
+    save_points();
+    return point_count_;
+}
 
-    auto factor = calibration::fit_factor( points );
-    if( !factor ) {
-        LOG_ERR( "calibration fit failed (%d), points cleared", fw::err::to_zephyr( factor.error() ) );
-        point_count_ = 0;
-        return std::unexpected( factor.error() );
+fw::Result<std::size_t> LoadCell::remove_calibration_point( std::size_t index )
+{
+    if( index >= point_count_ ) {
+        return std::unexpected( std::errc::invalid_argument );
     }
-    if( auto ret = fw::settings::save( factor_key, *factor ); !ret ) {
-        LOG_ERR( "calibration factor not saved, point dropped: %d", fw::err::to_zephyr( ret.error() ) );
-        return std::unexpected( ret.error() );
+    std::array<calibration::Point, max_calibration_points> rest{};
+    std::ranges::copy( std::span{ points_ }.first( index ), rest.begin() );
+    std::ranges::copy( std::span{ points_ }.subspan( index + 1, point_count_ - index - 1 ),
+                       std::next( rest.begin(), static_cast<std::ptrdiff_t>( index ) ) );
+    auto const remaining = std::span{ rest }.first( point_count_ - 1 );
+
+    if( calibration::has_two_loads( remaining ) ) {
+        if( auto factor = calibration::fit_factor( remaining ); factor ) {
+            if( auto ret = fw::settings::save( factor_key, *factor ); !ret ) {
+                LOG_ERR( "calibration factor not saved, point kept: %d", fw::err::to_zephyr( ret.error() ) );
+                return std::unexpected( ret.error() );
+            }
+            factor_ = *factor;
+        } else {
+            LOG_WRN( "the other points do not fit (%d), factor kept", fw::err::to_zephyr( factor.error() ) );
+        }
     }
-    factor_ = *factor;
-    return ++point_count_;
+    points_ = rest;
+    --point_count_;
+    save_points();
+    return point_count_;
 }
 
 fw::Result<> LoadCell::reset_calibration()
@@ -193,12 +223,42 @@ fw::Result<> LoadCell::reset_calibration()
     }
     point_count_ = 0;
     factor_ = calibration::default_factor;
+    if( auto ret = fw::settings::erase( points_key ); !ret ) {
+        LOG_WRN( "calibration points not erased: %d", fw::err::to_zephyr( ret.error() ) );
+    }
     return {};
 }
 
-std::size_t LoadCell::calibration_points() const
+std::span<const calibration::Point> LoadCell::calibration_points() const
 {
-    return point_count_;
+    return std::span{ points_ }.first( point_count_ );
+}
+
+void LoadCell::load_points()
+{
+    point_count_ = 0;
+    auto stored = fw::settings::load<StoredPoints>( points_key );
+    if( !stored ) {
+        if( stored.error() != std::errc::no_such_file_or_directory ) {
+            LOG_WRN( "calibration points unreadable (%d), starting without", fw::err::to_zephyr( stored.error() ) );
+        }
+        return;
+    }
+    auto const usable = []( const calibration::Point &point ) { return std::isfinite( point.raw ) && std::isfinite( point.kg ) && point.kg >= 0.0F; };
+    if( stored->count > max_calibration_points || !std::ranges::all_of( std::span{ stored->points }.first( stored->count ), usable ) ) {
+        LOG_WRN( "saved calibration points unusable, starting without" );
+        return;
+    }
+    points_ = stored->points;
+    point_count_ = stored->count;
+}
+
+void LoadCell::save_points() const
+{
+    StoredPoints const stored{ .count = static_cast<std::uint8_t>( point_count_ ), .points = points_ };
+    if( auto ret = fw::settings::save( points_key, stored ); !ret ) {
+        LOG_WRN( "calibration points not saved: %d", fw::err::to_zephyr( ret.error() ) );
+    }
 }
 
 float LoadCell::calibration_factor() const

@@ -118,8 +118,9 @@ classDiagram
             +lost_samples() uint32
             +tare() Result
             +add_calibration_point(kg) Result~size_t~
+            +remove_calibration_point(index) Result~size_t~
             +reset_calibration() Result
-            +calibration_points() size_t
+            +calibration_points() span~Point~
             +calibration_factor() float
         }
         class LoadCell {
@@ -270,6 +271,11 @@ classDiagram
             encode_app_version(text) Packet
             encode_progressor_id(id) Packet
             encode_low_power_warning() Packet
+            encode_calibration_factor(g) Packet
+            encode_calibration_point(raw, kg) Packet
+            encode_sample_rate(sps) Packet
+            encode_battery_status(percent, charging) Packet
+            encode_calibration_point_removed(bool) Packet
             samples_per_packet(att_mtu) size_t
         }
     }
@@ -423,7 +429,7 @@ classDiagram
     Identity ..> DeviceId
     LoadCell --> ILoadCellAdc : adc_
     LoadCell ..> calibration
-    LoadCell ..> fw_settings : "load_cell/factor", "load_cell/rate"
+    LoadCell ..> fw_settings : "load_cell/factor", "load_cell/points", "load_cell/rate"
     LoadCell ..> ForceSample
     ILoadCellAdc ..> SampleRate
     ILoadCellAdc ..> LoadCellSample
@@ -432,7 +438,7 @@ classDiagram
     Measurement ..> progressor : encode responses and samples
     Measurement ..> Event
     Measurement --> SampleStats : stats_
-    Measurement ..> battery : reads for 0x6F
+    Measurement ..> battery : reads for 0x6F, 0x77
     Power --> IPmic : pmic_
     Power --> IClient : low-power warning
     Power ..> battery : publishes
@@ -480,11 +486,11 @@ classDiagram
     emulated_load ..> ads1220_emul : set_source
 ```
 
-The measurement manager's thread takes `Event`s off its queue (fed by a zbus listener on its three channels) and, while measuring, calls `sample()` between them: each `ForceSample` becomes a `progressor::Sample` with its time since the measurement started, and batches of up to 50 ms (at most what one notification carries) go out through `ble_svc::client()`. It also applies configuration requests from the JustKeepPulling service (`channels::config_command`: a calibration point, a calibration reset, the sample rate) and publishes how calibration went on `channels::calibration_state`, which the service reads and notifies. It is the only caller of `ILoadCell`'s single-threaded operations; the JustKeepPulling service and the debug shell only read the thread-safe sample rate. For bring-up, the debug shell publishes the same tare, start, stop and calibration commands a client would, and each measurement's `SampleStats` (the rate it really ran at, gaps, lost samples, the spread of the raw codes) are logged when it stops.
+The measurement manager's thread takes `Event`s off its queue (fed by a zbus listener on its three channels) and, while measuring, calls `sample()` between them: each `ForceSample` becomes a `progressor::Sample` with its time since the measurement started, and batches of up to 50 ms (at most what one notification carries) go out through `ble_svc::client()`. It also applies configuration requests from the JustKeepPulling service (`channels::config_command`: a calibration point, a calibration reset, the sample rate) and publishes how calibration went on `channels::calibration_state`, which the service reads and notifies. The same calibration, sample rate and battery state are also on the Progressor control point, as the Crimpdeq commands its app uses (0x69, 0x72, 0x74-0x78): those answer with the calibration (the factor, then each point), and with the rate or battery state. Replies to commands wait up to 1 s for room in the notification queue, since a calibration is up to 21 notifications; streamed samples are dropped instead. The power manager does not count the status polls (0x6F, 0x76, 0x77) as activity. It is the only caller of `ILoadCell`'s single-threaded operations; the JustKeepPulling service and the debug shell only read the thread-safe sample rate. For bring-up, the debug shell publishes the same tare, start, stop and calibration commands a client would, and each measurement's `SampleStats` (the rate it really ran at, gaps, lost samples, the spread of the raw codes) are logged when it stops.
 
 The power manager's thread reads the battery every 5 s (its timer posts an `Event`), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes and before System OFF or ship mode, and resumed at boot, so a reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and, 0.5 s later, the PMIC enters ship mode. It is the only caller of `IPmic`.
 
-The same thread tracks inactivity (`Activity`): a 10 s timer checks for motion and counts idle time, and commands (except battery polls), configuration requests, connections, a measurement starting or stopping, and pulls reset it. The measurement manager publishes a pull (`channels::pull`) when a sample is 2 kg or more from zero, at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 4 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the SoC enters System OFF, woken by the IMU's motion interrupt. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down, awake or asleep.
+The same thread tracks inactivity (`Activity`): a 10 s timer checks for motion and counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, and pulls reset it. The measurement manager publishes a pull (`channels::pull`) when a sample is 2 kg or more from zero, at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 4 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the SoC enters System OFF, woken by the IMU's motion interrupt. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down, awake or asleep.
 
 It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness; and off before sleeping, since the pins keep their state in System OFF. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 

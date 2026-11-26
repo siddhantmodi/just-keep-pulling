@@ -7,10 +7,14 @@
 
 #include "measurement.hpp"
 
+#include "calibration.hpp"
+
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <expected>
 #include <span>
 #include <system_error>
@@ -93,6 +97,32 @@ fw::Result<> Measurement::on_command( const progressor::Command &command )
     }
     case Opcode::get_progressor_id:
         return reply( progressor::encode_progressor_id( id_ ) );
+    case Opcode::add_calibration_point:
+        if( auto ret = add_calibration_point( command.kg ); !ret ) {
+            return ret;
+        }
+        return send_calibration();
+    case Opcode::get_calibration:
+        return send_calibration();
+    case Opcode::default_calibration:
+        if( auto ret = reset_calibration(); !ret ) {
+            return ret;
+        }
+        return send_calibration();
+    case Opcode::remove_calibration_point:
+        return remove_calibration_point( command.index );
+    case Opcode::set_sample_rate:
+        return set_sample_rate( command.samples_per_second );
+    case Opcode::get_sample_rate:
+        return reply( progressor::encode_sample_rate( hal::samples_per_second( load_cell_.sample_rate() ) ) );
+    case Opcode::get_battery_status:
+    {
+        auto battery = channels::battery.read( channels::lock_timeout );
+        if( !battery ) {
+            return std::unexpected( battery.error() );
+        }
+        return reply( progressor::encode_battery_status( battery->percent, battery->status.charging() ) );
+    }
     }
     return std::unexpected( std::errc::not_supported );
 }
@@ -114,14 +144,7 @@ fw::Result<> Measurement::on_config_command( const channels::ConfigCommand &comm
     case Type::add_calibration_point:
         return add_calibration_point( command.calibration_kg );
     case Type::reset_calibration:
-    {
-        auto ret = load_cell_.reset_calibration();
-        if( ret ) {
-            LOG_INF( "calibration reset to the default factor" );
-        }
-        publish_calibration( ret ? channels::CalibrationStatus::ok : channels::CalibrationStatus::failed );
-        return ret;
-    }
+        return reset_calibration();
     case Type::set_sample_rate:
     {
         auto rate = hal::to_sample_rate( command.samples_per_second );
@@ -167,10 +190,67 @@ fw::Result<> Measurement::add_calibration_point( float kg )
     return std::unexpected( points.error() );
 }
 
+fw::Result<> Measurement::reset_calibration()
+{
+    auto ret = load_cell_.reset_calibration();
+    if( ret ) {
+        LOG_INF( "calibration reset to the default factor" );
+    }
+    publish_calibration( ret ? channels::CalibrationStatus::ok : channels::CalibrationStatus::failed );
+    return ret;
+}
+
+fw::Result<> Measurement::remove_calibration_point( std::uint8_t index )
+{
+    auto remaining = load_cell_.remove_calibration_point( index );
+    if( remaining ) {
+        auto const factor_ug = std::lround( load_cell_.calibration_factor() * 1e6F );
+        LOG_INF( "calibration point %u removed, %u left; factor %ld.%03ld mg/code", static_cast<unsigned>( index ) + 1U,
+                 static_cast<unsigned>( *remaining ), factor_ug / 1000, factor_ug % 1000 );
+        publish_calibration( channels::CalibrationStatus::ok );
+        if( auto sent = send_calibration(); !sent ) {
+            return sent;
+        }
+    } else {
+        LOG_WRN( "calibration point %u not removed: %d", static_cast<unsigned>( index ) + 1U, fw::err::to_zephyr( remaining.error() ) );
+    }
+    auto answered = reply( progressor::encode_calibration_point_removed( remaining.has_value() ) );
+    if( !remaining ) {
+        return std::unexpected( remaining.error() );
+    }
+    return answered;
+}
+
+fw::Result<> Measurement::send_calibration()
+{
+    if( auto ret = reply( progressor::encode_calibration_factor( load_cell_.calibration_factor() ) ); !ret ) {
+        return ret;
+    }
+    for( const calibration::Point &point : load_cell_.calibration_points() ) {
+        if( auto ret = reply( progressor::encode_calibration_point( static_cast<float>( point.raw ), point.kg ) ); !ret ) {
+            return ret;
+        }
+    }
+    return {};
+}
+
+fw::Result<> Measurement::set_sample_rate( std::uint16_t samples_per_second )
+{
+    fw::Result<> result{};
+    if( auto rate = hal::to_sample_rate( samples_per_second ); !rate ) {
+        LOG_WRN( "unsupported sample rate %u SPS", static_cast<unsigned>( samples_per_second ) );
+        result = std::unexpected( rate.error() );
+    } else {
+        result = load_cell_.set_sample_rate( *rate );
+    }
+    auto answered = reply( progressor::encode_sample_rate( hal::samples_per_second( load_cell_.sample_rate() ) ) );
+    return result ? answered : result;
+}
+
 void Measurement::publish_calibration( channels::CalibrationStatus status ) const
 {
     channels::CalibrationState const state{ .status = status,
-                                            .points = static_cast<std::uint8_t>( load_cell_.calibration_points() ),
+                                            .points = static_cast<std::uint8_t>( load_cell_.calibration_points().size() ),
                                             .factor_g_per_code = load_cell_.calibration_factor() };
     if( auto ret = channels::calibration_state.publish( state, channels::lock_timeout ); !ret ) {
         LOG_ERR( "calibration state publish failed: %d", fw::err::to_zephyr( ret.error() ) );
@@ -322,7 +402,14 @@ void Measurement::publish_state() const
 
 fw::Result<> Measurement::reply( const progressor::Packet &packet )
 {
-    return client_.send_progressor( packet.bytes() );
+    std::int64_t const deadline = k_uptime_get() + reply_timeout.count();
+    while( true ) {
+        auto sent = client_.send_progressor( packet.bytes() );
+        if( sent || sent.error() != std::errc::no_buffer_space || k_uptime_get() >= deadline ) {
+            return sent;
+        }
+        k_sleep( K_MSEC( reply_retry_interval.count() ) );
+    }
 }
 
 std::size_t Measurement::batch_capacity() const

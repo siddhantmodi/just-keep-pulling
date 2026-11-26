@@ -4,7 +4,7 @@ service (calibration, sample rate, device ID) and the standard Device Informatio
 and Battery services, as a generic GATT client (e.g. nRF Connect) uses them.
 
 The emulated ADS1220 reads a constant 0 codes, so calibration points all measure
-the same and a second one gives an implausible factor. Fixtures (device, peer)
+the same and a second load gives no factor. Fixtures (device, peer)
 are in conftest.py.
 """
 
@@ -114,11 +114,11 @@ async def test_calibration_points_report_their_progress(peer, ble_dut):
     assert (await next_calibration(notifications))[:2] == (OK, 1)
     await wait_for_log(ble_dut, r"calibration point 1: ")
 
-    # The emulated load cell reads the same under 20 kg: no factor fits.
+    # The emulated load cell reads the same under 20 kg: no factor fits, so that point is dropped.
     await write(peer, ADD_CALIBRATION_POINT_UUID, struct.pack("<f", 20.0))
     assert (await next_calibration(notifications))[:2] == (MEASURING, 1)
-    assert (await next_calibration(notifications))[:2] == (FIT_REJECTED, 0)
-    assert calibration(await characteristic(peer, CALIBRATION_UUID).read_value())[:2] == (FIT_REJECTED, 0)
+    assert (await next_calibration(notifications))[:2] == (FIT_REJECTED, 1)
+    assert calibration(await characteristic(peer, CALIBRATION_UUID).read_value())[:2] == (FIT_REJECTED, 1)
 
 
 @pytest.mark.asyncio

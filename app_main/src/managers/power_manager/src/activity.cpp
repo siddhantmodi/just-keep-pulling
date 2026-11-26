@@ -24,9 +24,15 @@ void Activity::reset()
 
 void Activity::on_command( progressor::Opcode opcode )
 {
-    // The app polls the battery while it sits open; that alone shouldn't keep the device awake.
-    if( opcode != progressor::Opcode::sample_battery ) {
+    // Apps poll the battery (and Crimpdeq's the sample rate) while they sit open; that alone shouldn't keep the device awake.
+    switch( opcode ) {
+    case progressor::Opcode::sample_battery:
+    case progressor::Opcode::get_battery_status:
+    case progressor::Opcode::get_sample_rate:
+        break;
+    default:
         reset();
+        break;
     }
 }
 

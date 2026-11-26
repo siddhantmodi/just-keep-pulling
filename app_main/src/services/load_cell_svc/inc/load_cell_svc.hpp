@@ -3,8 +3,9 @@
  * @brief Load-cell service public API: the ILoadCell interface and the app's load cell.
  *
  * Samples the load cell and converts readings to kg (tare, calibration
- * factor). The factor and the configured sample rate are saved in settings
- * and loaded by init(); calibration points are kept in RAM only, as in Crimpdeq.
+ * factor). The factor, the calibration points and the configured sample rate
+ * are saved in settings and loaded by init(), so a refit after a reboot still
+ * uses the earlier points, as in Crimpdeq.
  *
  * Not thread-safe, apart from the configured sample rate: call from a single
  * thread (the measurement manager).
@@ -14,11 +15,14 @@
 
 #pragma once
 
+#include "calibration.hpp"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <fw/error.hpp>
 #include <hal/load_cell_adc.hpp>
+#include <span>
 
 namespace load_cell_svc
 {
@@ -34,7 +38,7 @@ struct ForceSample {
 class ILoadCell
 {
 public:
-    /** @brief Check the ADC and load the saved factor and rate (the defaults if none, or if unusable). */
+    /** @brief Check the ADC and load the saved factor, points and rate (the defaults if none, or if unusable). */
     [[nodiscard]] virtual fw::Result<> init() = 0;
 
     /** @brief The configured sampling rate, saved in settings (default 175 SPS). */
@@ -69,19 +73,30 @@ public:
      *        90 SPS), then restore the previous sampling. Once the points hold
      *        two different loads, refit the factor and save it. Returns the
      *        number of points. On any failure the points and factor are as
-     *        before, except after a failed fit, which clears the points.
+     *        before.
      *
-     * Fails with invalid_argument for a negative or non-finite weight and
-     * no_buffer_space after 20 points. A failed fit (see calibration::fit_factor)
-     * clears the points and keeps the previous factor.
+     * Fails with invalid_argument for a negative or non-finite weight,
+     * no_buffer_space after 20 points, and calibration::fit_factor's errors
+     * when the new point makes the fit fail: the point is dropped, as Crimpdeq
+     * does.
      */
     [[nodiscard]] virtual fw::Result<std::size_t> add_calibration_point( float kg ) = 0;
 
-    /** @brief Erase the saved factor, then clear the points and return to the default factor. */
+    /**
+     * @brief Remove the point at @p index, then refit the factor from the rest
+     *        and save it. Returns the number of points left. The removal is kept
+     *        even when the rest cannot be fit (fewer than two loads, or a failed
+     *        fit): the factor stays as it was, as Crimpdeq does.
+     *
+     * Fails with invalid_argument for an index past the points.
+     */
+    [[nodiscard]] virtual fw::Result<std::size_t> remove_calibration_point( std::size_t index ) = 0;
+
+    /** @brief Erase the saved factor and points, and return to the default factor. */
     [[nodiscard]] virtual fw::Result<> reset_calibration() = 0;
 
-    /** @brief Calibration points held, in RAM only. */
-    [[nodiscard]] virtual std::size_t calibration_points() const = 0;
+    /** @brief The calibration points, in the order they were added; valid until the next change. */
+    [[nodiscard]] virtual std::span<const calibration::Point> calibration_points() const = 0;
 
     /** @brief Grams per ADC code. */
     [[nodiscard]] virtual float calibration_factor() const = 0;

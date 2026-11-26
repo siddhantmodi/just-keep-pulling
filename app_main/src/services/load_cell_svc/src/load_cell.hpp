@@ -18,12 +18,15 @@
 #include <fw/error.hpp>
 #include <hal/load_cell_adc.hpp>
 #include <optional>
+#include <span>
 
 namespace load_cell_svc
 {
 
 /** @brief Settings key of the calibration factor. */
 inline constexpr const char *factor_key = "load_cell/factor";
+/** @brief Settings key of the calibration points. */
+inline constexpr const char *points_key = "load_cell/points";
 /** @brief Settings key of the configured sample rate. */
 inline constexpr const char *rate_key = "load_cell/rate";
 
@@ -53,13 +56,18 @@ public:
     [[nodiscard]] std::uint32_t lost_samples() const override;
     [[nodiscard]] fw::Result<> tare() override;
     [[nodiscard]] fw::Result<std::size_t> add_calibration_point( float kg ) override;
+    [[nodiscard]] fw::Result<std::size_t> remove_calibration_point( std::size_t index ) override;
     [[nodiscard]] fw::Result<> reset_calibration() override;
-    [[nodiscard]] std::size_t calibration_points() const override;
+    [[nodiscard]] std::span<const calibration::Point> calibration_points() const override;
     [[nodiscard]] float calibration_factor() const override;
 
 private:
     /** @brief Average raw code over @p duration at @p rate, then restore the previous sampling. */
     fw::Result<double> average_raw( hal::SampleRate rate, std::chrono::milliseconds duration );
+    /** @brief Load the saved points, ignoring a record that is unreadable or holds unusable points. */
+    void load_points();
+    /** @brief Save the points; a failure is logged, as the factor is what readings use. */
+    void save_points() const;
 
     hal::ILoadCellAdc &adc_;
     std::int32_t tare_{ 0 };
@@ -68,6 +76,12 @@ private:
     std::atomic<hal::SampleRate> configured_rate_{ default_rate };
     std::array<calibration::Point, max_calibration_points> points_{};
     std::size_t point_count_{ 0 };
+};
+
+/** @brief The calibration points as saved: all the slots, the count saying how many are used. */
+struct StoredPoints {
+    std::uint8_t count;
+    std::array<calibration::Point, max_calibration_points> points;
 };
 
 } // namespace load_cell_svc

@@ -42,6 +42,13 @@ inline constexpr float pull_threshold_kg = 2.0F;
 inline constexpr std::chrono::seconds pull_report_interval{ 10 };
 /** @brief Consecutive failed reads after which the measurement stops, rather than retrying forever. */
 inline constexpr unsigned max_read_failures = 5;
+/**
+ * @brief How long a reply to a command waits for room in the notification
+ *        queue, which a calibration (a factor and up to 20 points) fills on a
+ *        slow link; streamed samples are dropped instead.
+ */
+inline constexpr std::chrono::milliseconds reply_timeout{ 1000 };
+inline constexpr std::chrono::milliseconds reply_retry_interval{ 5 };
 
 /**
  * @brief One thing for the manager to handle: a tag and its payload. A plain
@@ -133,6 +140,13 @@ private:
     /** @brief Calibrate or set the sample rate, publishing the calibration state as it goes. */
     fw::Result<> on_config_command( const channels::ConfigCommand &command );
     fw::Result<> add_calibration_point( float kg );
+    fw::Result<> reset_calibration();
+    /** @brief Remove a point, then answer as Crimpdeq: the new calibration if it was removed, then whether it was. */
+    fw::Result<> remove_calibration_point( std::uint8_t index );
+    /** @brief Send the calibration as Crimpdeq does: the factor, then each point. */
+    fw::Result<> send_calibration();
+    /** @brief Set the sample rate if supported, then reply with the configured one, as Crimpdeq does. */
+    fw::Result<> set_sample_rate( std::uint16_t samples_per_second );
     void publish_calibration( channels::CalibrationStatus status ) const;
     fw::Result<> start_measurement();
     /** @brief Stop sampling; send the pending samples first if @p send_pending. */
@@ -142,6 +156,7 @@ private:
      *        dropped and counted; nobody listening is not an error; anything else is logged.
      */
     void send_batch();
+    /** @brief Send a reply, waiting up to reply_timeout for room in the notification queue. */
     fw::Result<> reply( const progressor::Packet &packet );
     /** @brief Log the measurement's SampleStats, its lost samples and the batches dropped. */
     void log_stats() const;

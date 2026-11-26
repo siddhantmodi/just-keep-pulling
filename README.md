@@ -4,13 +4,13 @@ Zephyr RTOS based firmware for a dynamometer for measuring finger strength for r
 
 Built on the nRF Connect SDK (NCS) for the Seeed XIAO nRF54LM20A, in C++23, with GoogleTest unit tests and Bumble BLE integration tests that run on `native_sim`.
 
-The firmware is `app_main`: a finger-strength dynamometer for the Seeed XIAO nRF54LM20A with an ADS1220 load-cell ADC, compatible with the Tindeq Progressor app (Bluetooth protocol as implemented by [Crimpdeq](https://github.com/crimpdeq)). It advertises as `Progressor_NNNN` and answers the Progressor commands: tare, start/stop measurement (streaming timestamped samples), app version, Progressor ID, battery voltage (from the nPM1300 PMIC) and shutdown. Calibration, the sample rate and the full device ID are on our own JustKeepPulling service (below), beside the standard Device Information and Battery services. On a low battery it sends the Progressor low-power warning and puts the PMIC in ship mode. After 4 minutes idle (10 with the app connected, even while measuring if nobody pulls) it sleeps until it is moved (IMU wake-on-motion). The status LED plays a short rainbow at every boot or wake, then breathes blue while waiting for the app, shows green when connected and blinks red on a low battery (10 % or less), dimmed to 50 %. The battery level comes from Nordic's nRF Fuel Gauge on the nPM1300's readings; the power-off stays on the voltage (3.3 V). OTA updates are still to come; see `docs/architecture.md` for the patterns it follows and `docs/app_main.md` for how its parts connect.
+The firmware is `app_main`: a finger-strength dynamometer for the Seeed XIAO nRF54LM20A with an ADS1220 load-cell ADC, compatible with the Tindeq Progressor app (Bluetooth protocol as implemented by [Crimpdeq](https://github.com/crimpdeq)). It advertises as `Progressor_NNNN` and answers the Progressor commands: tare, start/stop measurement (streaming timestamped samples), app version, Progressor ID, battery voltage (from the nPM1300 PMIC) and shutdown. It also answers the Crimpdeq commands that the [Crimpdeq app](https://app.crimpdeq.com) uses for a linear calibration, the sample rate and the battery state (below). Calibration, the sample rate and the full device ID are also on our own JustKeepPulling service, beside the standard Device Information and Battery services. On a low battery it sends the Progressor low-power warning and puts the PMIC in ship mode. After 4 minutes idle (10 with the app connected, even while measuring if nobody pulls) it sleeps until it is moved (IMU wake-on-motion). The status LED plays a short rainbow at every boot or wake, then breathes blue while waiting for the app, shows green when connected and blinks red on a low battery (10 % or less), dimmed to 50 %. The battery level comes from Nordic's nRF Fuel Gauge on the nPM1300's readings; the power-off stays on the voltage (3.3 V). OTA updates are still to come; see `docs/architecture.md` for the patterns it follows and `docs/app_main.md` for how its parts connect.
 
 ## Bluetooth services
 
 | Service | UUID | For |
 |---|---|---|
-| Tindeq Progressor | `7e4e1701-1ea6-40c9-9dcc-13d34ffead57` | The Tindeq app: tare, measurements, battery voltage, ID, version |
+| Tindeq Progressor | `7e4e1701-1ea6-40c9-9dcc-13d34ffead57` | The Tindeq app: tare, measurements, battery voltage, ID, version. The Crimpdeq app: also calibration, sample rate, battery state |
 | JustKeepPulling | `a6bd0001-a614-4d5e-b412-e86a44627954` | Calibration, sample rate, device ID: any GATT client (e.g. nRF Connect) |
 | Device Information, Battery | standard | Firmware version and battery level in generic apps |
 
@@ -26,15 +26,31 @@ JustKeepPulling characteristics (values little-endian; each has a user descripti
 
 A malformed write gets an ATT error: Invalid Attribute Value Length for a wrong size, Value Not Allowed for a bad value.
 
+Crimpdeq commands on the Progressor control point (its firmware before calibration models, so its app offers the linear model only). A command's value follows the opcode directly, as the Crimpdeq app writes it, or after a length byte. Responses are code, length, value, as the Progressor's:
+
+| Opcode | Command | Value | Response |
+|---|---|---|---|
+| `69` | Add calibration point | the load in kg, `f32` | `05` factor `f32`, then `06` per point: raw code before the tare `f32`, kg `f32` |
+| `72` | Get calibration | | as `69` |
+| `74` | Default calibration | | as `69`: the default factor, no points |
+| `78` | Remove calibration point | index `u8` | as `69` if removed; then `09`: removed `u8` |
+| `75` | Set sample rate | `u16` SPS | `07`: the rate in use, `u16` (unchanged for an unsupported one) |
+| `76` | Get sample rate | | `07` |
+| `77` | Get battery status | | `08`: charge `u8` %, charging `u8` |
+
+### Calibrating with the Crimpdeq app
+
+Open [app.crimpdeq.com](https://app.crimpdeq.com) in Chrome (desktop or Android; not iOS), or the Crimpdeq app on Android, connect to `Progressor_NNNN` and use the calibration tools: it waits for a steady reading of each known load, adds the point, and shows each point's residual against the factor. Calibration models (quadratic, piecewise) are not supported: the app offers the linear model.
+
 ### Calibrating with nRF Connect
 
 1. Connect to `Progressor_NNNN`, open the JustKeepPulling service and enable notifications on **Calibration**.
 2. Optionally start over: write `01` to **Reset calibration** (back to the default factor; the saved one is erased).
 3. With nothing on the load cell, write `00 00 00 00` (0 kg) to **Add calibration point (kg)**. Calibration notifies `01` (measuring, about 1.25 s, keep it still), then `00` with one point.
 4. Hang a known load and write its weight as a little-endian float: 5 kg `00 00 A0 40`, 10 kg `00 00 20 41`, 20 kg `00 00 A0 41` (any other: `struct.pack("<f", kg).hex()` in Python). From the second different load on, the factor is refitted and saved; a repeated weight (e.g. 0 kg twice) is just kept.
-5. Add more loads for a better fit (up to 20 points; status `02` means full, reset to start over). Status `03` means the points gave an implausible factor: they were cleared and the previous factor kept.
+5. Add more loads for a better fit (up to 20 points; status `02` means full, reset to start over). Status `03` means the new point gave an implausible factor: it was dropped, and the other points and the factor kept.
 
-Points are kept in RAM until a reboot or reset, as in Crimpdeq; the factor survives reboots.
+The factor and the points are saved, so they survive a reboot and the next point refits with all of them, as in Crimpdeq.
 
 ## Repository layout
 

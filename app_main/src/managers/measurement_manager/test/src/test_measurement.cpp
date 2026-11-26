@@ -5,16 +5,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "calibration.hpp"
 #include "measurement.hpp"
 #include "mock_client.hpp"
 #include "mock_load_cell.hpp"
 
+#include <zephyr/kernel.h>
+
+#include <array>
 #include <bit>
 #include <chrono>
 #include <cstdint>
 #include <expected>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <hal/battery_charger.hpp>
 #include <span>
 #include <system_error>
 #include <vector>
@@ -34,6 +39,17 @@ constexpr std::uint16_t large_mtu = 247;
 Event command( Opcode opcode )
 {
     return Event::from( progressor::Command{ .opcode = opcode } );
+}
+
+Event command( const progressor::Command &command )
+{
+    return Event::from( command );
+}
+
+std::vector<std::uint8_t> bytes_of( const progressor::Packet &packet )
+{
+    auto const view = packet.bytes();
+    return { view.begin(), view.end() };
 }
 
 Event add_point( float kg )
@@ -136,6 +152,7 @@ protected:
     NiceMock<ble_svc::MockClient> client_;
     measurement_manager::Measurement measurement_{ load_cell_, client_, id };
     std::vector<std::vector<std::uint8_t>> sent_;
+    std::array<calibration::Point, 2> points_{ calibration::Point{ .raw = 1000.0, .kg = 0.0F }, calibration::Point{ .raw = 184'486.0, .kg = 20.0F } };
     float next_kg_{ 0.0F };
     std::uint64_t next_us_{ 12'345'678 };
     std::uint32_t period_us_{ 5714 };
@@ -355,7 +372,7 @@ TEST_F( MeasurementTest, StartPublishesTheCalibration )
 TEST_F( MeasurementTest, AddsACalibrationPointAndPublishesTheResult )
 {
     ON_CALL( load_cell_, calibration_factor() ).WillByDefault( Return( 0.12F ) );
-    ON_CALL( load_cell_, calibration_points() ).WillByDefault( Return( 2U ) );
+    ON_CALL( load_cell_, calibration_points() ).WillByDefault( Return( std::span<const calibration::Point>{ points_ } ) );
     EXPECT_CALL( load_cell_, add_calibration_point( 20.5F ) ).WillOnce( Return( fw::Result<std::size_t>{ 2 } ) );
 
     EXPECT_TRUE( measurement_.handle( add_point( 20.5F ) ) );
@@ -386,7 +403,7 @@ TEST_F( MeasurementTest, ReportsAFullCalibration )
     EXPECT_EQ( calibration_state().status, channels::CalibrationStatus::full );
 }
 
-TEST_F( MeasurementTest, ARejectedFitClearsThePoints )
+TEST_F( MeasurementTest, ReportsARejectedFit )
 {
     EXPECT_CALL( load_cell_, add_calibration_point( _ ) )
         .WillOnce( Return( fw::Result<std::size_t>{ 1 } ) )
@@ -550,6 +567,145 @@ TEST_F( MeasurementTest, ReadsWaitAtLeastTwoSamplePeriods )
     start_measuring( hal::SampleRate::sps20 );
     EXPECT_CALL( load_cell_, read( testing::Ge( std::chrono::microseconds{ 100'000 } ) ) );
     (void)measurement_.sample();
+}
+
+// --- Crimpdeq's commands --------------------------------------------------
+
+TEST_F( MeasurementTest, CrimpdeqAddPointMeasuresItThenSendsTheCalibration )
+{
+    ON_CALL( load_cell_, calibration_factor() ).WillByDefault( Return( 0.109F ) );
+    ON_CALL( load_cell_, calibration_points() ).WillByDefault( Return( std::span<const calibration::Point>{ points_ } ) );
+    EXPECT_CALL( load_cell_, add_calibration_point( 20.0F ) ).WillOnce( Return( fw::Result<std::size_t>{ 2 } ) );
+
+    EXPECT_TRUE( measurement_.handle( command( { .opcode = Opcode::add_calibration_point, .kg = 20.0F } ) ) );
+
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_calibration_factor( 0.109F ) ),
+                                                                bytes_of( progressor::encode_calibration_point( 1000.0F, 0.0F ) ),
+                                                                bytes_of( progressor::encode_calibration_point( 184'486.0F, 20.0F ) ) } ) );
+    EXPECT_EQ( calibration_state().points, 2 ); // the JustKeepPulling service follows too
+}
+
+TEST_F( MeasurementTest, CrimpdeqAddPointSendsNothingWhenItFails )
+{
+    EXPECT_CALL( load_cell_, add_calibration_point( _ ) ).WillOnce( Return( std::unexpected( std::errc::result_out_of_range ) ) );
+
+    EXPECT_FALSE( measurement_.handle( command( { .opcode = Opcode::add_calibration_point, .kg = 20.0F } ) ) );
+
+    EXPECT_TRUE( sent_.empty() );
+}
+
+TEST_F( MeasurementTest, GetCalibrationSendsTheFactorThenEachPoint )
+{
+    ON_CALL( load_cell_, calibration_factor() ).WillByDefault( Return( 0.12F ) );
+
+    ASSERT_TRUE( measurement_.handle( command( Opcode::get_calibration ) ) );
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_calibration_factor( 0.12F ) ) } ) );
+
+    sent_.clear();
+    ON_CALL( load_cell_, calibration_points() ).WillByDefault( Return( std::span<const calibration::Point>{ points_ } ) );
+    ASSERT_TRUE( measurement_.handle( command( Opcode::get_calibration ) ) );
+    EXPECT_EQ( sent_.size(), 3U );
+}
+
+TEST_F( MeasurementTest, DefaultCalibrationResetsAndSendsTheDefault )
+{
+    ON_CALL( load_cell_, calibration_factor() ).WillByDefault( Return( 0.109F ) );
+    EXPECT_CALL( load_cell_, reset_calibration() ).WillOnce( Return( fw::Result<>{} ) );
+
+    EXPECT_TRUE( measurement_.handle( command( Opcode::default_calibration ) ) );
+
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_calibration_factor( 0.109F ) ) } ) );
+    EXPECT_EQ( calibration_state().status, channels::CalibrationStatus::ok );
+}
+
+TEST_F( MeasurementTest, RemovingAPointSendsTheNewCalibrationThenThatItWasRemoved )
+{
+    ON_CALL( load_cell_, calibration_factor() ).WillByDefault( Return( 0.109F ) );
+    std::span<const calibration::Point> const left{ points_.data(), 1 };
+    ON_CALL( load_cell_, calibration_points() ).WillByDefault( Return( left ) );
+    EXPECT_CALL( load_cell_, remove_calibration_point( 1U ) ).WillOnce( Return( fw::Result<std::size_t>{ 1 } ) );
+
+    EXPECT_TRUE( measurement_.handle( command( { .opcode = Opcode::remove_calibration_point, .index = 1 } ) ) );
+
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_calibration_factor( 0.109F ) ),
+                                                                bytes_of( progressor::encode_calibration_point( 1000.0F, 0.0F ) ),
+                                                                bytes_of( progressor::encode_calibration_point_removed( true ) ) } ) );
+    EXPECT_EQ( calibration_state().points, 1 );
+}
+
+TEST_F( MeasurementTest, AFailedRemovalAnswersThatNothingWasRemoved )
+{
+    EXPECT_CALL( load_cell_, remove_calibration_point( 7U ) ).WillOnce( Return( std::unexpected( std::errc::invalid_argument ) ) );
+
+    EXPECT_EQ( measurement_.handle( command( { .opcode = Opcode::remove_calibration_point, .index = 7 } ) ),
+               std::unexpected( std::errc::invalid_argument ) );
+
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_calibration_point_removed( false ) ) } ) );
+}
+
+TEST_F( MeasurementTest, SetSampleRateSavesItAndRepliesWithTheRate )
+{
+    EXPECT_CALL( load_cell_, set_sample_rate( hal::SampleRate::sps1000 ) )
+        .WillOnce(
+            [this]( hal::SampleRate rate )
+            {
+                ON_CALL( load_cell_, sample_rate() ).WillByDefault( Return( rate ) );
+                return fw::Result<>{};
+            } );
+
+    EXPECT_TRUE( measurement_.handle( command( { .opcode = Opcode::set_sample_rate, .samples_per_second = 1000 } ) ) );
+
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_sample_rate( 1000 ) ) } ) );
+}
+
+TEST_F( MeasurementTest, AnUnsupportedSampleRateKeepsTheRateAndRepliesWithIt )
+{
+    EXPECT_CALL( load_cell_, set_sample_rate( _ ) ).Times( 0 );
+
+    EXPECT_EQ( measurement_.handle( command( { .opcode = Opcode::set_sample_rate, .samples_per_second = 100 } ) ),
+               std::unexpected( std::errc::not_supported ) );
+
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_sample_rate( 175 ) ) } ) );
+}
+
+TEST_F( MeasurementTest, GetSampleRateRepliesWithTheConfiguredRate )
+{
+    ON_CALL( load_cell_, sample_rate() ).WillByDefault( Return( hal::SampleRate::sps330 ) );
+
+    EXPECT_TRUE( measurement_.handle( command( Opcode::get_sample_rate ) ) );
+
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_sample_rate( 330 ) ) } ) );
+}
+
+TEST_F( MeasurementTest, GetBatteryStatusRepliesWithTheChargeAndWhetherCharging )
+{
+    hal::BatteryStatus status{};
+    status.charge = hal::ChargeState::constant_current;
+    ASSERT_TRUE( channels::battery.publish( { .status = status, .percent = 87 }, K_NO_WAIT ) );
+
+    EXPECT_TRUE( measurement_.handle( command( Opcode::get_battery_status ) ) );
+
+    EXPECT_EQ( sent_, ( std::vector<std::vector<std::uint8_t>>{ bytes_of( progressor::encode_battery_status( 87, true ) ) } ) );
+}
+
+TEST_F( MeasurementTest, RepliesWaitForRoomInTheNotificationQueue )
+{
+    EXPECT_CALL( client_, send_progressor( _ ) )
+        .WillOnce( Return( std::unexpected( std::errc::no_buffer_space ) ) )
+        .WillOnce( Return( std::unexpected( std::errc::no_buffer_space ) ) )
+        .WillOnce( Return( fw::Result<>{} ) );
+
+    EXPECT_TRUE( measurement_.handle( command( Opcode::get_app_version ) ) );
+}
+
+TEST_F( MeasurementTest, AReplyGivesUpWhenTheQueueStaysFull )
+{
+    ON_CALL( client_, send_progressor( _ ) ).WillByDefault( Return( std::unexpected( std::errc::no_buffer_space ) ) );
+    std::int64_t const start = k_uptime_get();
+
+    EXPECT_EQ( measurement_.handle( command( Opcode::get_app_version ) ), std::unexpected( std::errc::no_buffer_space ) );
+
+    EXPECT_GE( k_uptime_get() - start, measurement_manager::reply_timeout.count() );
 }
 
 } // namespace
