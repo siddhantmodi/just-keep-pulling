@@ -55,8 +55,8 @@ fw::Result<> Measurement::handle( const Event &event )
     switch( event.type ) {
     case Event::Type::command:
         return on_command( event.command );
-    case Event::Type::client_connection:
-        return on_client_connection( event.client_connection );
+    case Event::Type::ble:
+        return on_ble( event.ble );
     case Event::Type::config_command:
         return on_config_command( event.config_command );
     }
@@ -127,9 +127,9 @@ fw::Result<> Measurement::on_command( const progressor::Command &command )
     return std::unexpected( std::errc::not_supported );
 }
 
-fw::Result<> Measurement::on_client_connection( const channels::ClientConnection &connection )
+fw::Result<> Measurement::on_ble( const channels::BleState &state )
 {
-    if( !connection.connected && measuring() ) {
+    if( !state.connected && measuring() ) {
         LOG_INF( "client disconnected, measurement stopped" );
         return stop_measurement( false );
     }

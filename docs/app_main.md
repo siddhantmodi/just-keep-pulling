@@ -26,7 +26,7 @@ classDiagram
         class Event {
             <<tagged union>>
             command: progressor::Command
-            client_connection: ClientConnection
+            ble: BleState
             config_command: ConfigCommand
         }
         class SampleStats {
@@ -228,7 +228,7 @@ classDiagram
             <<zbus>>
             progressor::Command
         }
-        class client_connection {
+        class ble {
             <<zbus>>
             bool connected
         }
@@ -453,7 +453,7 @@ classDiagram
     Activity --> IMotion : moved, sleep_until_moved
     Activity --> IClient : disconnect when idle
     progressor_command ..> Activity : listener, queue
-    client_connection ..> Activity : listener, queue
+    ble ..> Activity : listener, queue
     measurement_state ..> Activity : listener, queue
     Measurement ..> measurement_state : publishes
     Measurement ..> pull : publishes, at most every 10 s
@@ -466,11 +466,11 @@ classDiagram
     IBatteryCharger ..> BatteryStatus
     npm1300_emul ..> Npm13xxCharger : answers Zephyr's drivers over I2C
     progressor_command ..> Event : listener, queue
-    client_connection ..> Event : listener, queue
+    ble ..> Event : listener, queue
     Client --> TindeqService : notifies its data point
     TindeqService ..> progressor : decode_command
     TindeqService ..> progressor_command : publishes
-    Client ..> client_connection : publishes
+    Client ..> ble : publishes
     Client ..> IIdentity : name from id()
     JkpService ..> jkp_protocol : check writes, encode values
     JkpService ..> config_command : publishes

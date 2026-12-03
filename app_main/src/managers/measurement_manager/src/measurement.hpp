@@ -57,14 +57,14 @@ inline constexpr std::chrono::milliseconds reply_retry_interval{ 5 };
 struct Event {
     enum class Type : std::uint8_t {
         command,
-        client_connection,
+        ble,
         config_command,
     };
 
     Type type;
     union {
         progressor::Command command;
-        channels::ClientConnection client_connection;
+        channels::BleState ble;
         channels::ConfigCommand config_command;
     };
 
@@ -76,11 +76,11 @@ struct Event {
         return event;
     }
 
-    [[nodiscard]] static Event from( const channels::ClientConnection &connection ) noexcept
+    [[nodiscard]] static Event from( const channels::BleState &state ) noexcept
     {
         Event event{};
-        event.type = Type::client_connection;
-        event.client_connection = connection;
+        event.type = Type::ble;
+        event.ble = state;
         return event;
     }
 
@@ -136,7 +136,7 @@ public:
 
 private:
     fw::Result<> on_command( const progressor::Command &command );
-    fw::Result<> on_client_connection( const channels::ClientConnection &connection );
+    fw::Result<> on_ble( const channels::BleState &state );
     /** @brief Calibrate or set the sample rate, publishing the calibration state as it goes. */
     fw::Result<> on_config_command( const channels::ConfigCommand &command );
     fw::Result<> add_calibration_point( float kg );

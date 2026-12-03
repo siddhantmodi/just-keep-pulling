@@ -115,8 +115,8 @@ void on_message( const zbus_channel *chan )
         post( Event::command_from( channels::progressor_command.const_msg().opcode ) );
     } else if( channels::config_command.is( chan ) ) {
         post( Event::of( Event::Type::configuration ) );
-    } else if( channels::client_connection.is( chan ) ) {
-        post( Event::change( Event::Type::client_connection, channels::client_connection.const_msg().connected ) );
+    } else if( channels::ble.is( chan ) ) {
+        post( Event::change( Event::Type::ble, channels::ble.const_msg().connected ) );
     } else if( channels::measurement_state.is( chan ) ) {
         post( Event::change( Event::Type::measurement_state, channels::measurement_state.const_msg().measuring ) );
     } else if( channels::pull.is( chan ) ) {
@@ -134,7 +134,7 @@ K_TIMER_DEFINE( power_manager_activity_timer, on_activity_timer, nullptr );
 ZBUS_LISTENER_DEFINE( power_manager_listener, on_message );
 ZBUS_CHAN_ADD_OBS( progressor_command_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( config_command_chan, power_manager_listener, 0 );
-ZBUS_CHAN_ADD_OBS( client_connection_chan, power_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( ble_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( measurement_state_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( pull_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( battery_chan, power_manager_listener, 0 );
@@ -164,7 +164,7 @@ fw::Result<> handle( const Event &event )
     case Event::Type::configuration:
         activity().on_configuration();
         return {};
-    case Event::Type::client_connection:
+    case Event::Type::ble:
         activity().on_client_connection( event.active );
         return indicator().on_client_connection( event.active );
     case Event::Type::measurement_state:

@@ -79,7 +79,7 @@ channels::CalibrationState calibration_state()
 
 Event connection( bool connected )
 {
-    return Event::from( channels::ClientConnection{ .connected = connected } );
+    return Event::from( channels::BleState{ .connected = connected } );
 }
 
 std::uint32_t read_u32( const std::vector<std::uint8_t> &bytes, std::size_t at )

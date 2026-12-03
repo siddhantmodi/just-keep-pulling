@@ -22,9 +22,9 @@
 namespace channels
 {
 
-/** @brief Whether a client (e.g. the Tindeq app) is connected over Bluetooth. */
-struct ClientConnection {
-    bool connected;
+/** @brief The Bluetooth service's state, published by ble_svc. */
+struct BleState {
+    bool connected; // a client (e.g. the Tindeq app) is connected
 };
 
 /** @brief Whether a measurement is running (the load cell is sampling for the client). */
@@ -73,8 +73,7 @@ struct Battery {
 
 } // namespace channels
 
-ZBUS_CHAN_DECLARE( progressor_command_chan, client_connection_chan, measurement_state_chan, battery_chan, config_command_chan, calibration_state_chan,
-                   pull_chan );
+ZBUS_CHAN_DECLARE( progressor_command_chan, ble_chan, measurement_state_chan, battery_chan, config_command_chan, calibration_state_chan, pull_chan );
 
 namespace channels
 {
@@ -88,7 +87,7 @@ inline constexpr k_timeout_t lock_timeout = K_MSEC( 10 );
 
 /** @brief Commands the client wrote to the Progressor control point, decoded. */
 inline constexpr fw::ChannelRef<progressor::Command> progressor_command{ progressor_command_chan };
-inline constexpr fw::ChannelRef<ClientConnection> client_connection{ client_connection_chan };
+inline constexpr fw::ChannelRef<BleState> ble{ ble_chan };
 /** @brief Published by the measurement manager when a measurement starts or stops. */
 inline constexpr fw::ChannelRef<MeasurementState> measurement_state{ measurement_state_chan };
 /** @brief The latest battery reading and state of charge, published by the power manager at boot and then periodically. */

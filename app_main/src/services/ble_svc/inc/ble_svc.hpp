@@ -7,7 +7,7 @@
  * - Control point, 7e4e1703-…: write, write without response. Commands.
  *
  * Control point writes are decoded and published on channels::progressor_command;
- * connections and disconnections on channels::client_connection. Whoever
+ * connections and disconnections on channels::ble. Whoever
  * handles the commands answers through client().
  *
  * Open security, as on a Tindeq Progressor: no pairing, one connection.
