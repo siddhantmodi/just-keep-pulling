@@ -36,6 +36,8 @@ manifest:
           # Bootloader and DFU (mcumgr)
           - mcuboot
           - zcbor
+          # Display UI
+          - lvgl
           # Uncomment to build non-secure (/ns) board targets with TF-M
           # - trusted-firmware-m
           # - tf-m-tests

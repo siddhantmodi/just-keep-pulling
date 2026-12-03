@@ -13,6 +13,9 @@
 #include "motion_svc.hpp"
 #include "pmic_svc.hpp"
 #include "power_manager.hpp"
+#if defined( CONFIG_APP_UI_MANAGER )
+#include "ui_manager.hpp"
+#endif
 
 #include <zephyr/app_version.h>
 #include <zephyr/logging/log.h>
@@ -79,6 +82,12 @@ int main()
     if( auto ret = identity_svc::identity().init(); !ret ) {
         LOG_ERR( "identity init failed: %d", fw::err::to_zephyr( ret.error() ) );
     }
+
+#if defined( CONFIG_APP_UI_MANAGER )
+    if( auto ret = ui_manager::start(); !ret ) {
+        LOG_ERR( "UI manager start failed: %d", fw::err::to_zephyr( ret.error() ) );
+    }
+#endif
 
     auto const load_cell_ready = load_cell_svc::load_cell().init();
     if( !load_cell_ready ) {

@@ -20,6 +20,7 @@ endmenu
 menu "Managers"
 rsource "src/managers/measurement_manager/Kconfig"
 rsource "src/managers/power_manager/Kconfig"
+rsource "src/managers/ui_manager/Kconfig"
 endmenu
 
 rsource "src/debug_shell/Kconfig"

@@ -30,6 +30,7 @@ add_subdirectory_ifdef(CONFIG_APP_LED_SVC src/services/led_svc)
 # Managers: own a thread and an event queue; the only callers of single-threaded services
 add_subdirectory_ifdef(CONFIG_APP_MEASUREMENT_MANAGER src/managers/measurement_manager)
 add_subdirectory_ifdef(CONFIG_APP_POWER_MANAGER src/managers/power_manager)
+add_subdirectory_ifdef(CONFIG_APP_UI_MANAGER src/managers/ui_manager)
 
 # Debug builds only (debug.conf)
 add_subdirectory_ifdef(CONFIG_APP_DEBUG_SHELL src/debug_shell)

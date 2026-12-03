@@ -141,6 +141,7 @@ Tests construct a fresh instance per test with mocks: no singleton reset, no lin
 | `motion_svc` | `motion-sensor` (the IMU and its interrupt pin) |
 | `led_svc` | `status-led-red`, `status-led-green`, `status-led-blue` (PWM on the XIAO, GPIO on native_sim) |
 | `power_manager` | `pmic_svc::pmic()`, `motion_svc::motion()`, `led_svc::led()`, `ble_svc::client()`, settings key `power/gauge`, channel `battery` (out, and in for the LED), channels `progressor_command`, `config_command`, `ble`, `measurement_state` and `pull` (in) |
+| `ui_manager` | LVGL and the `zephyr,display` chosen node |
 | `debug_shell` | `identity_svc::identity()`, `load_cell_svc::load_cell()` (the thread-safe sample rate only), channel `battery` (read), channels `progressor_command` and `config_command` (out) |
 | `emulated_load` | `load-cell-adc` (the ADS1220 emulator), `sw0` (the user button) |
 

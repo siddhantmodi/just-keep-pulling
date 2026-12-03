@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config APP_UI_MANAGER
+	bool "UI manager"
+	depends on LVGL && !LV_Z_RUN_LVGL_ON_WORKQUEUE
+	help
+	  Thread that draws the display UI with LVGL. It is the only thread
+	  that calls LVGL.
+
+if APP_UI_MANAGER
+
+config APP_UI_MANAGER_STACK_SIZE
+	int "UI manager thread stack size"
+	default 4096
+
+config APP_UI_MANAGER_PRIORITY
+	int "UI manager thread priority"
+	default 8
+	help
+	  Below the other application threads: drawing can wait for sampling
+	  and power management.
+
+endif # APP_UI_MANAGER
+
+# Outside "if APP_UI_MANAGER" so a unit test gets the log level too.
+module = APP_UI_MANAGER
+module-str = ui_manager
+source "subsys/logging/Kconfig.template.log_config"

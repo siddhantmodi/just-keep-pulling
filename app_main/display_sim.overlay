@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Sharp LS013B7DH03 (128 x 128, 1 bit per pixel) as an SDL window; use with display_sim.conf. */
+
+#include <zephyr/dt-bindings/display/panel.h>
+
+/ {
+	chosen {
+		zephyr,display = &sdl_dc;
+	};
+
+	sdl_dc: sdl_dc {
+		compatible = "zephyr,sdl-dc";
+		width = <128>;
+		height = <128>;
+		pixel-format = <PANEL_PIXEL_FORMAT_MONO01>;
+		title = "JustKeepPulling";
+	};
+};
