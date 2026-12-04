@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
+/* The button on an emulated GPIO, which the test drives: high is pressed. */
+/ {
+	chosen {
+		jkp,button = &test_keys;
+	};
+
+	test_keys: test_keys {
+		compatible = "gpio-keys";
+
+		test_button: test_button {
+			gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+};

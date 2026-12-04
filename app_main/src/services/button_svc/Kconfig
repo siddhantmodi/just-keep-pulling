@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+
+DT_CHOSEN_JKP_BUTTON := jkp,button
+
+config APP_BUTTON_SVC
+	bool "Button service"
+	depends on INPUT && ZBUS
+	depends on $(dt_chosen_enabled,$(DT_CHOSEN_JKP_BUTTON))
+	help
+	  Turns the key events of the input device chosen as jkp,button into
+	  gestures, published on the button channel.
+
+if APP_BUTTON_SVC
+
+config APP_BUTTON_DOUBLE_PRESS_WINDOW_MS
+	int "Double-press window, from the first press (ms)"
+	default 300
+
+config APP_BUTTON_LONG_PRESS_START_MS
+	int "Hold time before the power-off screen (ms)"
+	default 1000
+
+config APP_BUTTON_LONG_PRESS_COMPLETE_MS
+	int "Hold time to power off (ms)"
+	default 3000
+
+endif # APP_BUTTON_SVC
+
+# Outside "if APP_BUTTON_SVC" so the unit test gets the log level too.
+module = APP_BUTTON_SVC
+module-str = button_svc
+source "subsys/logging/Kconfig.template.log_config"

@@ -97,6 +97,14 @@ classDiagram
         emul raw code, emul button
     }
 
+    namespace button_svc {
+        class ButtonService {
+            <<no thread: input callback, system work queue>>
+            key events from the jkp,button chosen device
+            gesture::Recognizer, deadline on a delayable work item
+        }
+    }
+
     namespace identity_svc {
         class IIdentity {
             <<interface>>
@@ -253,6 +261,10 @@ classDiagram
             <<zbus>>
             float kg
         }
+        class button {
+            <<zbus>>
+            gesture::Gesture gesture
+        }
         class config_command {
             <<zbus>>
             add_calibration_point, reset_calibration, set_sample_rate
@@ -270,6 +282,13 @@ classDiagram
             to_kg(raw, tare, factor) float
             fit_factor(Point[]) Result~float~
             is_plausible(factor) bool
+        }
+        class gesture {
+            <<module, pure>>
+            Recognizer(Timing)
+            on_press(now), on_release(now), on_deadline(now) Gesture?
+            deadline() ms?
+            single, double_press, long_started, long_cancelled, long_completed
         }
         class progressor {
             <<module, pure>>
@@ -466,6 +485,8 @@ classDiagram
     Measurement ..> measurement_state : publishes
     Measurement ..> pull : publishes, at most every 10 s
     pull ..> Activity : listener, queue
+    ButtonService ..> gesture : recognizer
+    ButtonService ..> button : publishes
     Motion --> IMotionSensor : sensor_
     Motion --> IPowerOff : system_off_
     SensorMotion ..> lsm6dsl_driver
@@ -512,6 +533,7 @@ Each component's production file binds the concrete types (see `docs/architectur
 | `measurement_manager::start()` | `Measurement` in `measurement_manager.cpp`, built on first use | `load_cell()`, `client()`, and the device ID as at boot; thread priority 2. Started only if the load cell did |
 | `power_manager::start( pmic_ready )` | `Power`, `Activity` and `Indicator` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks only if the PMIC started), `motion()`, `led()`, `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |
 | `ui_manager::start()` | the thread in `ui_manager.cpp`, which draws a placeholder screen for now | the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: an SDL window on native_sim (`display_sim.conf`, `display_sim.overlay`); thread priority 8 |
+| none: `button_svc` registers itself (`INPUT_CALLBACK_DEFINE`) | a `gesture::Recognizer` in `button_svc.cpp`, on the system work queue | the devicetree `jkp,button` chosen input device: `gpio-keys` on an emulated GPIO on native_sim, or the SDL window's touch input with `display_sim.overlay` (a click is a press); timings from Kconfig (`CONFIG_APP_BUTTON_*_MS`). Not on the XIAO until Rev2's nPM1300 SHPHLD input driver |
 | `motion_svc::motion()` | `Motion` on `hal::zephyr::SensorMotion` and `GpioWakeSystemOff` | devicetree alias `motion-sensor`: the XIAO's LSM6DS3TR-C (Zephyr's LSM6DSL driver, patched; deferred init after the PMIC's LDO1), its INT1 (P0.06) waking the SoC; or the emulated chip on native_sim |
 | `led_svc::led()` | `Led` on three Zephyr LEDs (`led_dt_spec`) | devicetree aliases `status-led-red`, `-green`, `-blue`: the XIAO's RGB LED on PWM20 (pwm-leds, active low, 1 ms period; red P1.22, green P1.24, blue P1.23), or emulated GPIOs (gpio-leds) on native_sim |
 | `pmic_svc::pmic()` | `Pmic` on `hal::zephyr::Npm13xxCharger` and `RegulatorShipMode` | devicetree aliases `pmic-charger` and `pmic-regulators`: the XIAO's nPM1300 (bit-banged I2C on P1.18/P1.17), or the emulated chip on native_sim |

@@ -15,6 +15,7 @@ rsource "src/services/ble_svc/Kconfig"
 rsource "src/services/pmic_svc/Kconfig"
 rsource "src/services/motion_svc/Kconfig"
 rsource "src/services/led_svc/Kconfig"
+rsource "src/services/button_svc/Kconfig"
 endmenu
 
 menu "Managers"

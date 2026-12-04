@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
 / {
+	chosen {
+		jkp,button = &buttons;
+	};
+
 	aliases {
 		load-cell-adc = &load_cell_adc;
 		pmic-charger = &pmic_charger;
@@ -25,6 +31,16 @@
 
 		blue_led: blue_led {
 			gpios = <&gpio0 14 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	/* The button on an emulated GPIO, which reads 0 (released) until set. */
+	buttons: buttons {
+		compatible = "gpio-keys";
+
+		button: button {
+			gpios = <&gpio0 15 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_0>;
 		};
 	};
 };

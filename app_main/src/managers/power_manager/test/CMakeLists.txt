@@ -14,6 +14,7 @@ target_include_directories(app PRIVATE
     ../inc
     ../src
     ../../../channels/inc
+    ../../../modules/gesture/inc
     ../../../modules/progressor/inc
     ../../../services/ble_svc/inc
     ../../../services/ble_svc/mocks

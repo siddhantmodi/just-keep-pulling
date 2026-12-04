@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "gesture.hpp"
 #include "progressor.hpp"
 
 #include <zephyr/zbus/zbus.h>
@@ -66,6 +67,11 @@ struct CalibrationState {
     float factor_g_per_code; // grams per ADC code
 };
 
+/** @brief A button gesture, published by button_svc. */
+struct Button {
+    gesture::Gesture gesture;
+};
+
 struct Battery {
     hal::BatteryStatus status;
     std::uint8_t percent; // state of charge, from the fuel gauge
@@ -73,7 +79,8 @@ struct Battery {
 
 } // namespace channels
 
-ZBUS_CHAN_DECLARE( progressor_command_chan, ble_chan, measurement_state_chan, battery_chan, config_command_chan, calibration_state_chan, pull_chan );
+ZBUS_CHAN_DECLARE( progressor_command_chan, ble_chan, measurement_state_chan, battery_chan, config_command_chan, calibration_state_chan, pull_chan,
+                   button_chan );
 
 namespace channels
 {
@@ -98,5 +105,7 @@ inline constexpr fw::ChannelRef<ConfigCommand> config_command{ config_command_ch
 inline constexpr fw::ChannelRef<CalibrationState> calibration_state{ calibration_state_chan };
 /** @brief Published by the measurement manager while the load shows a pull, at most every few seconds: activity for the power manager. */
 inline constexpr fw::ChannelRef<Pull> pull{ pull_chan };
+/** @brief Each button gesture as it happens. */
+inline constexpr fw::ChannelRef<Button> button{ button_chan };
 
 } // namespace channels
