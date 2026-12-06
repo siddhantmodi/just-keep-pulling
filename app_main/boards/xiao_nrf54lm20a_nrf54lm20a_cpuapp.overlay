@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/regulator/npm13xx.h>
 
 /*
@@ -85,7 +86,23 @@
 	thermistor-beta = <3380>;
 };
 
+/ {
+	chosen {
+		jkp,button = &pmic_shphld;
+	};
+};
+
 &pmic {
+	/* The PMIC's GPIO1 is wired to P1.26: its events, such as the button's, interrupt there. */
+	pmic-int-pin = <1>;
+	host-int-gpios = <&gpio1 26 GPIO_ACTIVE_HIGH>;
+
+	/* The button, on SHPHLD. */
+	pmic_shphld: shphld {
+		compatible = "jkp,npm13xx-shphld";
+		zephyr,code = <INPUT_KEY_POWER>;
+	};
+
 	/* Labelled for ship mode, which goes through the regulators' parent device. */
 	pmic_regulators: regulators {
 		/* VSYS_3V3: powers the nRF54LM20A. */

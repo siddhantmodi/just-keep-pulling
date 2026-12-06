@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
 /* An emulated ADS1220 on native_sim's SPI emulator bus, /DRDY on an emulated GPIO. */
 &spi0 {
 	load_cell_adc: ads1220@0 {
@@ -19,6 +21,8 @@
 	pmic: npm1300@6b {
 		compatible = "nordic,npm1300";
 		reg = <0x6b>;
+		pmic-int-pin = <1>;
+		host-int-gpios = <&gpio0 12 GPIO_ACTIVE_HIGH>;
 
 		pmic_charger: charger {
 			compatible = "nordic,npm1300-charger";
@@ -33,6 +37,11 @@
 
 		pmic_regulators: regulators {
 			compatible = "nordic,npm1300-regulator";
+		};
+
+		pmic_shphld: shphld {
+			compatible = "jkp,npm13xx-shphld";
+			zephyr,code = <INPUT_KEY_POWER>;
 		};
 	};
 

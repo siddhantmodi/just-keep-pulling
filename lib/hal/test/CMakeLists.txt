@@ -10,5 +10,6 @@ target_compile_options(app PRIVATE -Werror)
 target_sources(app PRIVATE
     src/test_ads1220.cpp
     src/test_npm13xx.cpp
+    src/test_npm13xx_shphld.cpp
     src/test_sensor_motion.cpp
 )

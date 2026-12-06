@@ -34,6 +34,14 @@ void npm1300_emul_set_charge_complete( const struct emul *target, bool complete 
 /** @brief Whether USB (VBUS) power is present. */
 void npm1300_emul_set_vbus( const struct emul *target, bool present );
 
+/**
+ * @brief Latches a SHPHLD press or release event, as the debounced pin would.
+ *
+ * The node's host-int-gpios (an emulated GPIO) is active while an event with
+ * its interrupt enabled is latched, as the PMIC's GPOIRQ pin is.
+ */
+void npm1300_emul_shphld( const struct emul *target, bool pressed );
+
 /** @brief Whether ship mode was requested since the emulator started (the real PMIC would power off). */
 bool npm1300_emul_in_ship_mode( const struct emul *target );
 
