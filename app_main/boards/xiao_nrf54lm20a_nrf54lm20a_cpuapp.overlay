@@ -161,9 +161,8 @@
 
 	/*
 	 * Supplied from the header's 3V3 (3V3_OUT, a TPS628438 always on from
-	 * VSYS), not a PMIC-switched rail such as LDO1: it initializes (POST_KERNEL
-	 * 80) before the PMIC's regulators (91/92), and powers itself down between
-	 * measurements.
+	 * VSYS), not a PMIC-switched rail, so it can initialize before the PMIC's
+	 * regulators; it powers itself down between measurements.
 	 */
 	load_cell_adc: ads1220@0 {
 		compatible = "jkp,ads1220";
@@ -171,6 +170,66 @@
 		spi-max-frequency = <2000000>;
 		drdy-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
 		low-side-power-switch;
+	};
+};
+
+/*
+ * Seeed's header UART (TX P1.08, RX P1.09) and I2C (SDA P1.03, SCL P1.07) are
+ * on pins Rev2 uses for the ADC's /CS and the display. The console is uart20.
+ */
+&uart21 {
+	status = "disabled";
+};
+
+&i2c22 {
+	status = "disabled";
+};
+
+/*
+ * The Sharp LS013B7DH03 (128 x 128, 1 bit per pixel) on SPIM22, which shares
+ * its hardware with i2c22: SCLK P1.03 (D4), SI P1.07 (D5), SCS P1.08 (D6, active
+ * high), DISP P1.30 (D2), EXTCOMIN P1.29 (D3). EXTMODE is tied high, so VCOM
+ * follows EXTCOMIN. Powered from 3V3.
+ */
+&pinctrl {
+	spi22_default: spi22_default {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 3)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 7)>;
+		};
+	};
+
+	spi22_sleep: spi22_sleep {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 3)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 7)>;
+			low-power-enable;
+		};
+	};
+};
+
+/ {
+	chosen {
+		zephyr,display = &lcd;
+	};
+};
+
+&spi22 {
+	status = "okay";
+	pinctrl-0 = <&spi22_default>;
+	pinctrl-1 = <&spi22_sleep>;
+	pinctrl-names = "default", "sleep";
+	cs-gpios = <&gpio1 8 GPIO_ACTIVE_HIGH>;
+
+	lcd: ls013b7dh03@0 {
+		compatible = "sharp,ls0xx";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_K(1100)>;
+		width = <128>;
+		height = <128>;
+		disp-en-gpios = <&gpio1 30 GPIO_ACTIVE_HIGH>;
+		extcomin-gpios = <&gpio1 29 GPIO_ACTIVE_HIGH>;
+		extcomin-frequency = <60>;
 	};
 };
 
