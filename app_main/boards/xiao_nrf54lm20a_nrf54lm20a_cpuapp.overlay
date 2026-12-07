@@ -133,10 +133,11 @@
 };
 
 /*
- * ADS1220 load-cell ADC on the XIAO SPI (SCK P1.04, MOSI P1.06, MISO P1.05),
- * /CS on P1.00 (D0) and /DRDY on P1.31 (D1). Ratiometric: REFP0/REFN0 across
- * the bridge excitation; bridge signal on AIN1/AIN2; bridge returned through
- * AIN3/REFN1 so the low-side switch cuts it while powered down.
+ * ADS1220 load-cell ADC on the XIAO SPI as Rev2 wires it: SCK P1.04 (D8),
+ * MOSI P1.05 (D9) and MISO P1.06 (D10), swapped from Seeed's, /CS on P1.09
+ * (D7) and /DRDY on P1.00 (D0). Ratiometric: REFP0/REFN0 across the bridge
+ * excitation; bridge signal on AIN1/AIN2; bridge returned through AIN3/REFN1
+ * so the low-side switch cuts it while powered down.
  */
 / {
 	aliases {
@@ -144,8 +145,25 @@
 	};
 };
 
+&spi23_default {
+	group1 {
+		psels = <NRF_PSEL(SPIM_SCK, 1, 4)>,
+			<NRF_PSEL(SPIM_MOSI, 1, 5)>,
+			<NRF_PSEL(SPIM_MISO, 1, 6)>;
+	};
+};
+
+&spi23_sleep {
+	group1 {
+		psels = <NRF_PSEL(SPIM_SCK, 1, 4)>,
+			<NRF_PSEL(SPIM_MOSI, 1, 5)>,
+			<NRF_PSEL(SPIM_MISO, 1, 6)>;
+		low-power-enable;
+	};
+};
+
 &spi23 {
-	cs-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
+	cs-gpios = <&gpio1 9 GPIO_ACTIVE_LOW>;
 
 	/*
 	 * Supplied from the header's 3V3 (3V3_OUT, a TPS628438 always on from
@@ -157,7 +175,7 @@
 		compatible = "jkp,ads1220";
 		reg = <0>;
 		spi-max-frequency = <2000000>;
-		drdy-gpios = <&gpio1 31 GPIO_ACTIVE_LOW>;
+		drdy-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
 		low-side-power-switch;
 	};
 };
