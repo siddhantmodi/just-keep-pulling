@@ -2,15 +2,15 @@
 
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
-/*
- * The XIAO's nPM1300 PMIC, as Seeed's current board files define it
- * (github.com/Seeed-Studio/platform-seeedboards, zephyr/nrf/boards/seeed/
- * xiao_nrf54lm20a). The copy of the board in this NCS version is older: wrong
- * PMIC I2C pins (P1.15/P1.16), LDO1 at 1.8 V and no BUCK2. Its bit-banged I2C
- * is kept, as Seeed's.
- */
 / {
+	chosen {
+		jkp,button = &pmic_shphld;
+		zephyr,display = &lcd;
+		zephyr,bt-hci = &bt_hci_sdc;
+	};
+
 	aliases {
+		load-cell-adc = &load_cell_adc;
 		pmic-charger = &pmic_charger;
 		pmic-regulators = &pmic_regulators;
 		status-led-red = &pwm_led0;
@@ -18,180 +18,44 @@
 		status-led-green = &pwm_led2;
 	};
 
-	/* Drives the same pins as the PWM LEDs. */
+	/* Same pins as the PWM LEDs. */
 	leds {
 		status = "disabled";
 	};
 };
 
-/*
- * The RGB LED on PWM20: red P1.22, blue P1.23, green P1.24, active low. Seeed's
- * nodes have normal polarity and a 20 ms period, which flickers when dim.
- */
-&pwm_led0 {
-	pwms = <&pwm20 0 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
-};
-
-&pwm_led1 {
-	pwms = <&pwm20 1 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
-};
-
-&pwm_led2 {
-	pwms = <&pwm20 2 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
-};
-
-/* Pins idle high (LED off) from boot, before the app's first write. */
-&pwm20_default {
-	group1 {
-		nordic,invert;
-	};
-};
-
-&pwm20_sleep {
-	group1 {
-		nordic,invert;
-	};
-};
-
-/* Rev2's XIAO is the plain one: no IMU on i2c30. */
-&i2c30 {
-	status = "disabled";
-};
-
-&lsm6ds3tr_c {
-	status = "disabled";
-};
-
-&pmic_i2c {
-	sda-gpios = <&gpio1 18 GPIO_ACTIVE_HIGH>;
-	scl-gpios = <&gpio1 17 GPIO_ACTIVE_HIGH>;
-};
-
-&pmic_charger {
-	/* 1000 mAh LiPo (JLJLUP): 500 mA (0.5C, a standard LiPo charge rate) to 4.2 V, within the 500 mA USB budget. */
-	term-microvolt = <4200000>;
-	current-microamp = <500000>;
-	/* The lower limit, for 5x finer battery current readings (0.22 mA) for the fuel gauge. */
-	dischg-limit-microamp = <200000>;
-	/*
-	 * No battery thermistor assumed: the charger ignores its NTC input, so it
-	 * charges without temperature limits (no cut-off below 0 C or above 45 C).
-	 * Configured for one with none fitted, it would read an open NTC as a cold
-	 * battery and never charge. With a 10 kOhm NTC (beta 3380, Seeed's board
-	 * files' values), set those here. The beta is unused without one.
-	 */
-	thermistor-ohms = <0>;
-	thermistor-beta = <3380>;
-};
-
-/ {
-	chosen {
-		jkp,button = &pmic_shphld;
-	};
-};
-
-&pmic {
-	/* The PMIC's GPIO1 is wired to P1.26: its events, such as the button's, interrupt there. */
-	pmic-int-pin = <1>;
-	host-int-gpios = <&gpio1 26 GPIO_ACTIVE_HIGH>;
-
-	/* The button, on SHPHLD. */
-	pmic_shphld: shphld {
-		compatible = "jkp,npm13xx-shphld";
-		zephyr,code = <INPUT_KEY_POWER>;
-	};
-
-	/* Labelled for ship mode, which goes through the regulators' parent device. */
-	pmic_regulators: regulators {
-		/* VSYS_3V3: powers the nRF54LM20A. */
-		vsys_3v3: BUCK2 {
-			regulator-always-on;
-			regulator-min-microvolt = <3300000>;
-			regulator-max-microvolt = <3300000>;
-		};
-
-		/* Would power the IMU and the microphone, which the plain XIAO doesn't have. */
-		LDO1 {
-			/delete-property/ regulator-boot-on;
-			regulator-boot-off;
-		};
-	};
-
-	/* As Seeed's board, but LED1 (the red charge LED) shows charging. */
-	pmic_leds: leds {
-		compatible = "nordic,npm1300-led";
-		nordic,led0-mode = "error";
-		nordic,led1-mode = "charging";
-		nordic,led2-mode = "host";
-	};
-};
-
-/*
- * ADS1220 load-cell ADC on the XIAO SPI as Rev2 wires it: SCK P1.04 (D8),
- * MOSI P1.05 (D9) and MISO P1.06 (D10), swapped from Seeed's, /CS on P1.09
- * (D7) and /DRDY on P1.00 (D0). Ratiometric: REFP0/REFN0 across the bridge
- * excitation; bridge signal on AIN1/AIN2; bridge returned through AIN3/REFN1
- * so the low-side switch cuts it while powered down.
- */
-/ {
-	aliases {
-		load-cell-adc = &load_cell_adc;
-	};
-};
-
-&spi23_default {
-	group1 {
-		psels = <NRF_PSEL(SPIM_SCK, 1, 4)>,
-			<NRF_PSEL(SPIM_MOSI, 1, 5)>,
-			<NRF_PSEL(SPIM_MISO, 1, 6)>;
-	};
-};
-
-&spi23_sleep {
-	group1 {
-		psels = <NRF_PSEL(SPIM_SCK, 1, 4)>,
-			<NRF_PSEL(SPIM_MOSI, 1, 5)>,
-			<NRF_PSEL(SPIM_MISO, 1, 6)>;
-		low-power-enable;
-	};
-};
-
-&spi23 {
-	cs-gpios = <&gpio1 9 GPIO_ACTIVE_LOW>;
-
-	/*
-	 * Supplied from the header's 3V3 (3V3_OUT, a TPS628438 always on from
-	 * VSYS), not a PMIC-switched rail, so it can initialize before the PMIC's
-	 * regulators; it powers itself down between measurements.
-	 */
-	load_cell_adc: ads1220@0 {
-		compatible = "jkp,ads1220";
-		reg = <0>;
-		spi-max-frequency = <2000000>;
-		drdy-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
-		low-side-power-switch;
-	};
-};
-
-/*
- * Seeed's header UART (TX P1.08, RX P1.09) and I2C (SDA P1.03, SCL P1.07) are
- * on pins Rev2 uses for the ADC's /CS and the display. The console is uart20.
- */
-&uart21 {
-	status = "disabled";
-};
-
-&i2c22 {
-	status = "disabled";
-};
-
-/*
- * The Sharp LS013B7DH03 (128 x 128, 1 bit per pixel) on SPIM22, which shares
- * its hardware with i2c22: SCLK P1.03 (D4), SI P1.07 (D5), SCS P1.08 (D6, active
- * high), DISP P1.30 (D2), EXTCOMIN P1.29 (D3). EXTMODE is tied high, so VCOM
- * follows EXTCOMIN. Powered from 3V3.
- */
 &pinctrl {
+	/* LED off from boot. */
+	pwm20_default {
+		group1 {
+			nordic,invert;
+		};
+	};
+
+	pwm20_sleep {
+		group1 {
+			nordic,invert;
+		};
+	};
+
+	/* Rev2 swaps MOSI and MISO from Seeed's. */
+	spi23_default {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 4)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 5)>,
+				<NRF_PSEL(SPIM_MISO, 1, 6)>;
+		};
+	};
+
+	spi23_sleep {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 4)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 5)>,
+				<NRF_PSEL(SPIM_MISO, 1, 6)>;
+			low-power-enable;
+		};
+	};
+
 	spi22_default: spi22_default {
 		group1 {
 			psels = <NRF_PSEL(SPIM_SCK, 1, 3)>,
@@ -208,9 +72,77 @@
 	};
 };
 
-/ {
-	chosen {
-		zephyr,display = &lcd;
+/* Active-low RGB LED; a 1 ms period doesn't flicker when dim. */
+&pwm_led0 {
+	pwms = <&pwm20 0 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
+};
+
+&pwm_led1 {
+	pwms = <&pwm20 1 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
+};
+
+&pwm_led2 {
+	pwms = <&pwm20 2 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
+};
+
+/* Pins from Seeed's current board files; the NCS copy is out of date. */
+&pmic_i2c {
+	sda-gpios = <&gpio1 18 GPIO_ACTIVE_HIGH>;
+	scl-gpios = <&gpio1 17 GPIO_ACTIVE_HIGH>;
+};
+
+&pmic {
+	pmic-int-pin = <1>;
+	host-int-gpios = <&gpio1 26 GPIO_ACTIVE_HIGH>;
+
+	pmic_shphld: shphld {
+		compatible = "jkp,npm13xx-shphld";
+		zephyr,code = <INPUT_KEY_POWER>;
+	};
+
+	pmic_regulators: regulators {
+		/* Powers the nRF54LM20A. */
+		vsys_3v3: BUCK2 {
+			regulator-always-on;
+			regulator-min-microvolt = <3300000>;
+			regulator-max-microvolt = <3300000>;
+		};
+
+		/* Only feeds the IMU and microphone, not fitted. */
+		LDO1 {
+			/delete-property/ regulator-boot-on;
+			regulator-boot-off;
+		};
+	};
+
+	pmic_leds: leds {
+		compatible = "nordic,npm1300-led";
+		nordic,led0-mode = "error";
+		nordic,led1-mode = "charging";
+		nordic,led2-mode = "host";
+	};
+};
+
+/* 1000 mAh LiPo at 0.5C. */
+&pmic_charger {
+	term-microvolt = <4200000>;
+	current-microamp = <500000>;
+	/* The lowest limit gives the finest current readings. */
+	dischg-limit-microamp = <200000>;
+	/* No NTC fitted: charge without temperature limits. */
+	thermistor-ohms = <0>;
+	thermistor-beta = <3380>;
+};
+
+&spi23 {
+	cs-gpios = <&gpio1 9 GPIO_ACTIVE_LOW>;
+
+	load_cell_adc: ads1220@0 {
+		compatible = "jkp,ads1220";
+		reg = <0>;
+		spi-max-frequency = <2000000>;
+		drdy-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
+		low-side-power-switch;
 	};
 };
 
@@ -233,24 +165,31 @@
 	};
 };
 
-/* The on-board 8 MB NOR flash is unused; enabled only so runtime PM keeps it in deep power-down. */
+/* Not fitted on the plain XIAO. */
+&i2c30 {
+	status = "disabled";
+};
+
+&lsm6ds3tr_c {
+	status = "disabled";
+};
+
+/* Their pins carry Rev2's ADC /CS and display. */
+&uart21 {
+	status = "disabled";
+};
+
+&i2c22 {
+	status = "disabled";
+};
+
+/* Unused; enabled so runtime PM keeps it in deep power-down. */
 &py25q64 {
 	status = "okay";
 	zephyr,pm-device-runtime-auto;
 };
 
-/*
- * Nordic's SoftDevice Controller, as on Nordic's own nRF54LM20 DK. Seeed's
- * board picks Zephyr's experimental software link layer, which conflicts with it.
- * The SoftDevice Controller's MPSL also needs the clock sources the DK enables
- * and Seeed's board leaves disabled (the XIAO has both crystals).
- */
-/ {
-	chosen {
-		zephyr,bt-hci = &bt_hci_sdc;
-	};
-};
-
+/* SoftDevice Controller instead of Seeed's Zephyr link layer; its MPSL needs the clocks below. */
 &bt_hci_controller {
 	status = "disabled";
 };
