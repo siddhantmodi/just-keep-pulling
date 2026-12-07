@@ -7,7 +7,7 @@ project(test_power_manager)
 
 target_compile_options(app PRIVATE -Werror)
 
-# The Power, Activity, Indicator and Gauge classes with a mocked PMIC, IMU, LED, client
+# The Power, Activity, Indicator and Gauge classes with a mocked PMIC, LED, client
 # and fuel gauge (each component's or the HAL's own mock), the app's real zbus channels
 # and settings, and the real progressor encoding.
 target_include_directories(app PRIVATE
@@ -20,8 +20,6 @@ target_include_directories(app PRIVATE
     ../../../services/ble_svc/mocks
     ../../../services/led_svc/inc
     ../../../services/led_svc/mocks
-    ../../../services/motion_svc/inc
-    ../../../services/motion_svc/mocks
     ../../../services/pmic_svc/inc
     ../../../services/pmic_svc/mocks
 )

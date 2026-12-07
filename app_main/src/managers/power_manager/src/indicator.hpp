@@ -4,8 +4,8 @@
  *
  * At start, the LED service's intro (a rainbow); then blue breathing while
  * waiting for a client, solid green while one is connected, red blinking while
- * the battery is at or below low_battery_led_percent, and off while the device
- * sleeps. All at led_percent: dim, to save the battery.
+ * the battery is at or below low_battery_led_percent. All at led_percent: dim,
+ * to save the battery.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -35,7 +35,6 @@ public:
     [[nodiscard]] fw::Result<> start();
     [[nodiscard]] fw::Result<> on_client_connection( bool connected );
     [[nodiscard]] fw::Result<> on_battery( std::uint8_t percent );
-    [[nodiscard]] fw::Result<> on_sleep( bool sleeping );
 
 private:
     fw::Result<> show();
@@ -43,7 +42,6 @@ private:
     led_svc::ILed &led_;
     bool connected_{ false };
     bool low_battery_{ false };
-    bool sleeping_{ false };
 };
 
 } // namespace power_manager

@@ -25,7 +25,6 @@ add_subdirectory_ifdef(CONFIG_APP_IDENTITY_SVC src/services/identity_svc)
 add_subdirectory_ifdef(CONFIG_APP_LOAD_CELL_SVC src/services/load_cell_svc)
 add_subdirectory_ifdef(CONFIG_APP_BLE_SVC src/services/ble_svc)
 add_subdirectory_ifdef(CONFIG_APP_PMIC_SVC src/services/pmic_svc)
-add_subdirectory_ifdef(CONFIG_APP_MOTION_SVC src/services/motion_svc)
 add_subdirectory_ifdef(CONFIG_APP_LED_SVC src/services/led_svc)
 add_subdirectory_ifdef(CONFIG_APP_BUTTON_SVC src/services/button_svc)
 

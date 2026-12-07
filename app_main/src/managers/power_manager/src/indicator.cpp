@@ -33,18 +33,10 @@ fw::Result<> Indicator::on_battery( std::uint8_t percent )
     return show();
 }
 
-fw::Result<> Indicator::on_sleep( bool sleeping )
-{
-    sleeping_ = sleeping;
-    return show();
-}
-
 fw::Result<> Indicator::show()
 {
     led_svc::Look look{ .color = Color::blue, .effect = Effect::breathe, .percent = led_percent };
-    if( sleeping_ ) {
-        look = {};
-    } else if( low_battery_ ) {
+    if( low_battery_ ) {
         look = { .color = Color::red, .effect = Effect::blink, .percent = led_percent };
     } else if( connected_ ) {
         look = { .color = Color::green, .effect = Effect::solid, .percent = led_percent };

@@ -17,7 +17,6 @@
 #include "gauge.hpp"
 #include "indicator.hpp"
 #include "led_svc.hpp"
-#include "motion_svc.hpp"
 #include "pmic_svc.hpp"
 #include "power.hpp"
 
@@ -75,9 +74,8 @@ power_manager::Indicator &indicator()
 
 power_manager::Activity &activity()
 {
-    static power_manager::Activity instance{ motion_svc::motion(),
+    static power_manager::Activity instance{ pmic_svc::pmic(),
                                              ble_svc::client(),
-                                             indicator(),
                                              gauge,
                                              { .disconnected = std::chrono::seconds{ CONFIG_APP_POWER_MANAGER_IDLE_TIMEOUT_S },
                                                .connected = std::chrono::seconds{ CONFIG_APP_POWER_MANAGER_CONNECTED_IDLE_TIMEOUT_S } } };
@@ -197,7 +195,7 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
 
 } // namespace
 
-// Created suspended; start() runs it once main() has initialized the PMIC, the IMU and the LED.
+// Created suspended; start() runs it once main() has initialized the PMIC and the LED.
 // NOLINTNEXTLINE(modernize-avoid-c-arrays): the Zephyr macro declares the thread's stack.
 K_THREAD_DEFINE( power_manager_thread, CONFIG_APP_POWER_MANAGER_STACK_SIZE, run, nullptr, nullptr, nullptr, CONFIG_APP_POWER_MANAGER_PRIORITY, 0,
                  SYS_FOREVER_MS );
@@ -217,9 +215,9 @@ fw::Result<> start( bool pmic_ready )
     if( pmic_ready ) {
         first = power().check();
         schedule_battery_check();
+        auto const interval = K_SECONDS( activity_check_interval.count() );
+        k_timer_start( &power_manager_activity_timer, interval, interval );
     }
-    auto const interval = K_SECONDS( activity_check_interval.count() );
-    k_timer_start( &power_manager_activity_timer, interval, interval );
     k_thread_start( power_manager_thread );
     return first;
 }

@@ -63,12 +63,8 @@ void Activity::on_pull()
 
 fw::Result<> Activity::check()
 {
-    if( motion_.moved() ) {
-        reset();
-        return {};
-    }
     if( disconnecting_ ) {
-        return sleep();
+        return power_off();
     }
 
     idle_ += activity_check_interval;
@@ -78,7 +74,7 @@ fw::Result<> Activity::check()
 
     LOG_INF( "idle for %lld s", static_cast<long long>( idle_.count() ) );
     if( !connected_ ) {
-        return sleep();
+        return power_off();
     }
     // As Crimpdeq: the client sees the link close rather than time out.
     if( auto ret = client_.disconnect(); !ret && ret.error() != std::errc::not_connected ) {
@@ -88,20 +84,13 @@ fw::Result<> Activity::check()
     return {};
 }
 
-fw::Result<> Activity::sleep()
+fw::Result<> Activity::power_off()
 {
-    // GPIOs keep their state in System OFF: an LED left on would stay on.
-    if( auto ret = indicator_.on_sleep( true ); !ret ) {
-        LOG_WRN( "LED not turned off: %d", fw::err::to_zephyr( ret.error() ) );
-    }
     if( auto saved = gauge_.save(); !saved ) {
         LOG_WRN( "fuel gauge state not saved: %d", fw::err::to_zephyr( saved.error() ) );
     }
-    auto ret = motion_.sleep_until_moved();
-    // Still running: sleeping failed, or this board can't (native_sim). Start counting again.
-    if( auto shown = indicator_.on_sleep( false ); !shown ) {
-        LOG_WRN( "LED not restored: %d", fw::err::to_zephyr( shown.error() ) );
-    }
+    auto ret = pmic_.ship_mode();
+    // Still running: ship mode failed, or this board stays powered (native_sim). Start counting again.
     reset();
     return ret;
 }

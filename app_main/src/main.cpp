@@ -10,7 +10,6 @@
 #include "led_svc.hpp"
 #include "load_cell_svc.hpp"
 #include "measurement_manager.hpp"
-#include "motion_svc.hpp"
 #include "pmic_svc.hpp"
 #include "power_manager.hpp"
 #if defined( CONFIG_APP_UI_MANAGER )
@@ -101,12 +100,7 @@ int main()
         LOG_ERR( "LED init failed: %d", fw::err::to_zephyr( ret.error() ) );
     }
 
-    // Without the IMU the device still measures; it then only wakes from idle sleep on a power cycle.
-    if( auto ret = motion_svc::motion().init(); !ret ) {
-        LOG_ERR( "motion init failed: %d", fw::err::to_zephyr( ret.error() ) );
-    }
-
-    // Without the PMIC the device still measures; only battery reports and low-battery power-off are lost.
+    // Without the PMIC the device still measures; only battery reports and power-off are lost.
     auto const pmic_ready = pmic_svc::pmic().init();
     if( !pmic_ready ) {
         LOG_ERR( "PMIC init failed: %d", fw::err::to_zephyr( pmic_ready.error() ) );

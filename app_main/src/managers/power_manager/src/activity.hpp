@@ -4,11 +4,11 @@
  *
  * Counts idle time in steps of activity_check_interval: each check() without
  * activity adds one. Commands (except battery polls, as Crimpdeq), configuration
- * requests, connections, a measurement starting or stopping, pulls during a
- * measurement and motion are activity: a measurement nobody pulls on idles
- * like any connection. After the idle timeout (longer while a client is
- * connected, as Crimpdeq), the client is disconnected and, at the next check,
- * the device sleeps until it is moved, with the status LED off.
+ * requests, connections, a measurement starting or stopping and pulls during a
+ * measurement are activity: a measurement nobody pulls on idles like any
+ * connection. After the idle timeout (longer while a client is connected), the
+ * client is disconnected and, at the next check, the device powers off: the
+ * PMIC's ship mode, left by the button or USB.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,8 +17,7 @@
 
 #include "ble_svc.hpp"
 #include "gauge.hpp"
-#include "indicator.hpp"
-#include "motion_svc.hpp"
+#include "pmic_svc.hpp"
 #include "progressor.hpp"
 
 #include <chrono>
@@ -38,10 +37,9 @@ struct IdleTimeouts {
 class Activity
 {
 public:
-    constexpr Activity( motion_svc::IMotion &motion, ble_svc::IClient &client, Indicator &indicator, Gauge &gauge, IdleTimeouts timeouts ) noexcept
-        : motion_{ motion }
+    constexpr Activity( pmic_svc::IPmic &pmic, ble_svc::IClient &client, Gauge &gauge, IdleTimeouts timeouts ) noexcept
+        : pmic_{ pmic }
         , client_{ client }
-        , indicator_{ indicator }
         , gauge_{ gauge }
         , timeouts_{ timeouts }
     {
@@ -53,7 +51,7 @@ public:
     void on_measurement();
     void on_pull();
 
-    /** @brief Every activity_check_interval: count idle time, and act on the timeout. Fails only if sleeping fails. */
+    /** @brief Every activity_check_interval: count idle time, and act on the timeout. Fails only if powering off fails. */
     [[nodiscard]] fw::Result<> check();
 
     [[nodiscard]] std::chrono::seconds idle() const noexcept
@@ -63,16 +61,15 @@ public:
 
 private:
     void reset();
-    fw::Result<> sleep();
+    fw::Result<> power_off();
 
-    motion_svc::IMotion &motion_;
+    pmic_svc::IPmic &pmic_;
     ble_svc::IClient &client_;
-    Indicator &indicator_;
     Gauge &gauge_;
     IdleTimeouts timeouts_;
     std::chrono::seconds idle_{ 0 };
     bool connected_{ false };
-    bool disconnecting_{ false }; // idle: the client was asked to disconnect; sleep at the next check
+    bool disconnecting_{ false }; // idle: the client was asked to disconnect; power off at the next check
 };
 
 } // namespace power_manager

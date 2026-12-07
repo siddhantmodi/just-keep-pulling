@@ -75,14 +75,4 @@ TEST_F( IndicatorTest, BlinksRedOnALowBatteryUntilItRecovers )
     EXPECT_EQ( look_, green );
 }
 
-TEST_F( IndicatorTest, OffWhileSleeping )
-{
-    ASSERT_TRUE( indicator_.on_battery( 5 ) );
-    ASSERT_TRUE( indicator_.on_sleep( true ) );
-    EXPECT_EQ( look_, Look{} );
-
-    ASSERT_TRUE( indicator_.on_sleep( false ) );
-    EXPECT_EQ( look_, blinking_red );
-}
-
 } // namespace

@@ -1,14 +1,13 @@
 /**
  * @file test_activity.cpp
- * @brief Unit tests of power_manager::Activity against a mocked IMU, client and fuel gauge.
+ * @brief Unit tests of power_manager::Activity against a mocked PMIC, client and fuel gauge.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include "activity.hpp"
 #include "mock_client.hpp"
-#include "mock_led.hpp"
-#include "mock_motion.hpp"
+#include "mock_pmic.hpp"
 
 #include <chrono>
 #include <expected>
@@ -29,17 +28,11 @@ using testing::NiceMock;
 using testing::Return;
 using testing::StrictMock;
 
-constexpr power_manager::IdleTimeouts timeouts{ .disconnected = 240s, .connected = 600s };
+constexpr power_manager::IdleTimeouts timeouts{ .disconnected = 300s, .connected = 600s };
 
 class ActivityTest : public testing::Test
 {
 protected:
-    ActivityTest()
-    {
-        ON_CALL( motion_, moved() ).WillByDefault( Return( false ) );
-        EXPECT_CALL( motion_, moved() ).Times( testing::AnyNumber() );
-    }
-
     void SetUp() override
     {
         ASSERT_TRUE( fw::settings::init() );
@@ -53,13 +46,11 @@ protected:
         }
     }
 
-    StrictMock<motion_svc::MockMotion> motion_;
+    StrictMock<pmic_svc::MockPmic> pmic_;
     StrictMock<ble_svc::MockClient> client_;
-    NiceMock<led_svc::MockLed> led_;
-    power_manager::Indicator indicator_{ led_ };
     NiceMock<hal::mocks::MockFuelGauge> fuel_;
     power_manager::Gauge gauge_{ fuel_ };
-    power_manager::Activity activity_{ motion_, client_, indicator_, gauge_, timeouts };
+    power_manager::Activity activity_{ pmic_, client_, gauge_, timeouts };
 };
 
 TEST_F( ActivityTest, CountsIdleTime )
@@ -68,43 +59,22 @@ TEST_F( ActivityTest, CountsIdleTime )
     EXPECT_EQ( activity_.idle(), 60s );
 }
 
-TEST_F( ActivityTest, SleepsAfterTheTimeoutWithoutAClient )
+TEST_F( ActivityTest, PowersOffAfterTheTimeoutWithoutAClient )
 {
-    idle_for( 230s );
-    EXPECT_CALL( motion_, sleep_until_moved() ).WillOnce( Return( fw::Result<>{} ) );
+    idle_for( 290s );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
     EXPECT_TRUE( activity_.check() );
 }
 
-TEST_F( ActivityTest, SavesTheGaugeBeforeSleeping )
+TEST_F( ActivityTest, SavesTheGaugeBeforePoweringOff )
 {
     ON_CALL( fuel_, state_size() ).WillByDefault( Return( 4 ) );
     ASSERT_TRUE( gauge_.update( {}, 0s ) ); // started, so there is a state to save
-    idle_for( 230s );
+    idle_for( 290s );
     testing::InSequence const in_order;
     EXPECT_CALL( fuel_, save_state( _ ) ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_CALL( motion_, sleep_until_moved() ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
     EXPECT_TRUE( activity_.check() );
-}
-
-TEST_F( ActivityTest, TurnsTheLedOffToSleepAndBackOnIfItCannot )
-{
-    idle_for( 230s );
-    testing::InSequence const in_order;
-    EXPECT_CALL( led_, show( led_svc::Look{} ) ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_CALL( motion_, sleep_until_moved() ).WillOnce( Return( std::unexpected( std::errc::not_supported ) ) );
-    EXPECT_CALL( led_,
-                 show( led_svc::Look{ .color = led_svc::Color::blue, .effect = led_svc::Effect::breathe, .percent = power_manager::led_percent } ) )
-        .WillOnce( Return( fw::Result<>{} ) );
-
-    EXPECT_FALSE( activity_.check() );
-}
-
-TEST_F( ActivityTest, MotionKeepsItAwake )
-{
-    idle_for( 200s );
-    EXPECT_CALL( motion_, moved() ).WillOnce( Return( true ) );
-    ASSERT_TRUE( activity_.check() );
-    EXPECT_EQ( activity_.idle(), 0s );
 }
 
 TEST_F( ActivityTest, CommandsKeepItAwake )
@@ -168,11 +138,11 @@ TEST_F( ActivityTest, AMeasurementNobodyPullsOnIdlesLikeAConnection )
 TEST_F( ActivityTest, WaitsLongerWithAClient )
 {
     activity_.on_client_connection( true );
-    idle_for( 590s ); // past the 240 s without a client
+    idle_for( 590s ); // past the 300 s without a client
     EXPECT_EQ( activity_.idle(), 590s );
 }
 
-TEST_F( ActivityTest, DisconnectsTheClientThenSleeps )
+TEST_F( ActivityTest, DisconnectsTheClientThenPowersOff )
 {
     activity_.on_client_connection( true );
     idle_for( 590s );
@@ -181,11 +151,11 @@ TEST_F( ActivityTest, DisconnectsTheClientThenSleeps )
     ASSERT_TRUE( activity_.check() );
 
     activity_.on_client_connection( false ); // the disconnection asked for
-    EXPECT_CALL( motion_, sleep_until_moved() ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
     EXPECT_TRUE( activity_.check() );
 }
 
-TEST_F( ActivityTest, AReconnectionCancelsTheSleep )
+TEST_F( ActivityTest, AReconnectionCancelsThePowerOff )
 {
     activity_.on_client_connection( true );
     idle_for( 590s );
@@ -194,28 +164,16 @@ TEST_F( ActivityTest, AReconnectionCancelsTheSleep )
     activity_.on_client_connection( false );
 
     activity_.on_client_connection( true );
-    ASSERT_TRUE( activity_.check() ); // no sleep
+    ASSERT_TRUE( activity_.check() ); // no power-off
     EXPECT_EQ( activity_.idle(), activity_check_interval );
 }
 
-TEST_F( ActivityTest, MotionWhileDisconnectingCancelsTheSleep )
+TEST_F( ActivityTest, AFailedPowerOffStartsCountingAgain )
 {
-    activity_.on_client_connection( true );
-    idle_for( 590s );
-    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
-    ASSERT_TRUE( activity_.check() );
+    idle_for( 290s );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
 
-    EXPECT_CALL( motion_, moved() ).WillOnce( Return( true ) );
-    ASSERT_TRUE( activity_.check() ); // no sleep
-    EXPECT_EQ( activity_.idle(), 0s );
-}
-
-TEST_F( ActivityTest, AFailedSleepStartsCountingAgain )
-{
-    idle_for( 230s );
-    EXPECT_CALL( motion_, sleep_until_moved() ).WillOnce( Return( std::unexpected( std::errc::not_supported ) ) );
-
-    EXPECT_EQ( activity_.check(), std::unexpected( std::errc::not_supported ) );
+    EXPECT_EQ( activity_.check(), std::unexpected( std::errc::io_error ) );
     EXPECT_EQ( activity_.idle(), 0s );
 }
 

@@ -4,7 +4,7 @@ Zephyr RTOS based firmware for a dynamometer for measuring finger strength for r
 
 Built on the nRF Connect SDK (NCS) for the Seeed XIAO nRF54LM20A, in C++23, with GoogleTest unit tests and Bumble BLE integration tests that run on `native_sim`.
 
-The firmware is `app_main`: a finger-strength dynamometer for the Seeed XIAO nRF54LM20A with an ADS1220 load-cell ADC, compatible with the Tindeq Progressor app (Bluetooth protocol as implemented by [Crimpdeq](https://github.com/crimpdeq)). It advertises as `Progressor_NNNN` and answers the Progressor commands: tare, start/stop measurement (streaming timestamped samples), app version, Progressor ID, battery voltage (from the nPM1300 PMIC) and shutdown. It also answers the Crimpdeq commands that the [Crimpdeq app](https://app.crimpdeq.com) uses for a linear calibration, the sample rate and the battery state (below). Calibration, the sample rate and the full device ID are also on our own JustKeepPulling service, beside the standard Device Information and Battery services. On a low battery it sends the Progressor low-power warning and puts the PMIC in ship mode. After 4 minutes idle (10 with the app connected, even while measuring if nobody pulls) it sleeps until it is moved (IMU wake-on-motion). The status LED plays a short rainbow at every boot or wake, then breathes blue while waiting for the app, shows green when connected and blinks red on a low battery (10 % or less), dimmed to 50 %. The battery level comes from Nordic's nRF Fuel Gauge on the nPM1300's readings; the power-off stays on the voltage (3.3 V). OTA updates are still to come; see `docs/architecture.md` for the patterns it follows and `docs/app_main.md` for how its parts connect.
+The firmware is `app_main`: a finger-strength dynamometer for the Seeed XIAO nRF54LM20A with an ADS1220 load-cell ADC, compatible with the Tindeq Progressor app (Bluetooth protocol as implemented by [Crimpdeq](https://github.com/crimpdeq)). It advertises as `Progressor_NNNN` and answers the Progressor commands: tare, start/stop measurement (streaming timestamped samples), app version, Progressor ID, battery voltage (from the nPM1300 PMIC) and shutdown. It also answers the Crimpdeq commands that the [Crimpdeq app](https://app.crimpdeq.com) uses for a linear calibration, the sample rate and the battery state (below). Calibration, the sample rate and the full device ID are also on our own JustKeepPulling service, beside the standard Device Information and Battery services. On a low battery it sends the Progressor low-power warning and puts the PMIC in ship mode. After 5 minutes idle (10 with the app connected, even while measuring if nobody pulls) it powers off (the PMIC's ship mode) until the button is pressed or USB is plugged in. The status LED plays a short rainbow at every boot, then breathes blue while waiting for the app, shows green when connected and blinks red on a low battery (10 % or less), dimmed to 50 %. The battery level comes from Nordic's nRF Fuel Gauge on the nPM1300's readings; the power-off stays on the voltage (3.3 V). OTA updates are still to come; see `docs/architecture.md` for the patterns it follows and `docs/app_main.md` for how its parts connect.
 
 ## Bluetooth services
 
@@ -68,12 +68,12 @@ include/jkp/          Their headers; dts/bindings/ holds their devicetree bindin
 docs/architecture.md  Design rules, layers, why C++, and when to revisit them
 docs/app_main.md      app_main's class diagram (Mermaid): interfaces, implementations, modules, drivers
 app_main/             The dynamometer firmware (XIAO nRF54LM20A; native_sim for tests)
-  boards/             Devicetree overlays per board (aliases load-cell-adc, pmic-charger, pmic-regulators, motion-sensor, status-led-*: the real parts or emulated ones)
+  boards/             Devicetree overlays per board (aliases load-cell-adc, pmic-charger, pmic-regulators, status-led-*: the real parts or emulated ones)
   debug.conf          Debug build variant: adds logging and the shell
   src/main.cpp
   src/channels/       zbus channels: the message contracts shared by every layer
   src/managers/       Own a thread and an event queue (measurement_manager, power_manager)
-  src/services/       One subsystem or peripheral each (identity_svc, load_cell_svc, ble_svc and its GATT services, pmic_svc, motion_svc, led_svc)
+  src/services/       One subsystem or peripheral each (identity_svc, load_cell_svc, ble_svc and its GATT services, pmic_svc, led_svc)
   src/modules/        Pure logic, no Zephyr (calibration, progressor)
   src/debug_shell/    "jkp" shell commands, debug builds only
   src/emulated_load/  Emulated pulls on the user button, emulated-ADC builds only

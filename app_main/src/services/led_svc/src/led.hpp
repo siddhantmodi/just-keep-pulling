@@ -3,7 +3,7 @@
  * @brief led_svc::Led: an RGB LED as three Zephyr LEDs, animated on a delayable work item.
  *
  * show() and play_intro() render their first frame in the caller's thread, so
- * off is off on return (before System OFF, say); later frames come from the
+ * off is off on return (before powering off, say); later frames come from the
  * system work queue every frame_interval while the Look or the intro animates.
  *
  * SPDX-License-Identifier: Apache-2.0

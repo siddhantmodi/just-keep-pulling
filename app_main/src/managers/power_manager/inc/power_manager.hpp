@@ -9,12 +9,13 @@
  * sleeps. It is the only caller of pmic_svc.
  *
  * It also tracks inactivity (commands, configuration requests, connections,
- * a measurement starting or stopping, pulls during a measurement and motion
- * are activity): after 4 minutes idle, or 10 with a client connected, it
- * disconnects the client and sleeps (System OFF) until the device is moved.
+ * a measurement starting or stopping and pulls during a measurement are
+ * activity): after 5 minutes idle, or 10 with a client connected, it
+ * disconnects the client and the PMIC enters ship mode, which the button or
+ * USB ends.
  *
  * And it drives the status LED, as Crimpdeq: blue without a client, green
- * with one, red blinking on a low battery, off while asleep.
+ * with one, red blinking on a low battery.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -28,12 +29,12 @@ namespace power_manager
 
 /**
  * @brief Read and publish the battery, then start the manager thread. Call
- *        once the PMIC, the IMU and the LED are initialized, and before Bluetooth, so
+ *        once the PMIC and the LED are initialized, and before Bluetooth, so
  *        the first battery request is answered with a reading.
  *
  * @param pmic_ready Whether the PMIC started. Without it the PMIC is never
- *        used: no battery readings and no low-battery power-off, while the
- *        LED and idle sleep work as usual.
+ *        used: no battery readings and no power-off, for a low battery or
+ *        when idle, while the LED works as usual.
  */
 [[nodiscard]] fw::Result<> start( bool pmic_ready );
 
