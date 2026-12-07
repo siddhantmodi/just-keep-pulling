@@ -15,7 +15,7 @@
 namespace ui_manager
 {
 
-/** @brief Start the manager thread, which draws the first screen and turns the display on. */
+/** @brief Start LVGL on the display, then the manager thread, which draws the first screen and turns the display on. */
 [[nodiscard]] fw::Result<> start();
 
 } // namespace ui_manager

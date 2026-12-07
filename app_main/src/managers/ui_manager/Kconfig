@@ -2,10 +2,10 @@
 
 config APP_UI_MANAGER
 	bool "UI manager"
-	depends on LVGL && !LV_Z_RUN_LVGL_ON_WORKQUEUE
+	depends on LVGL && !LV_Z_AUTO_INIT && !LV_Z_RUN_LVGL_ON_WORKQUEUE
 	help
-	  Thread that draws the display UI with LVGL. It is the only thread
-	  that calls LVGL.
+	  Starts LVGL on the display, then draws the UI from its thread, the
+	  only thread that calls LVGL afterwards.
 
 if APP_UI_MANAGER
 

@@ -1,6 +1,6 @@
 /**
  * @file ui_manager.cpp
- * @brief The UI manager's thread: runs LVGL's timers and sleeps until the next one is due.
+ * @brief The UI manager: starts LVGL, then its thread runs LVGL's timers and sleeps until the next one is due.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <lvgl.h>
+#include <lvgl_zephyr.h>
 
 LOG_MODULE_REGISTER( ui_manager, CONFIG_APP_UI_MANAGER_LOG_LEVEL );
 
@@ -64,6 +65,15 @@ fw::Result<> start()
 {
     if( !device_is_ready( display ) ) {
         return std::unexpected( std::errc::no_such_device );
+    }
+
+    // LVGL takes the pixel format from the display when it starts.
+    if( auto ret = fw::err::check( display_set_pixel_format( display, PIXEL_FORMAT_MONO01 ) ); !ret ) {
+        return ret;
+    }
+
+    if( auto ret = fw::err::check( lvgl_init() ); !ret ) {
+        return ret;
     }
 
     k_thread_start( ui_manager_thread );

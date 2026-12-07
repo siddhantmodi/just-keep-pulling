@@ -77,8 +77,7 @@ classDiagram
 
     namespace ui_manager {
         class ui_manager_thread {
-            <<display builds: the XIAO, or display_sim.conf>>
-            the only caller of LVGL
+            starts LVGL, then its only caller
             placeholder screen
         }
     }
@@ -507,7 +506,7 @@ Each component's production file binds the concrete types (see `docs/architectur
 | `identity_svc::identity()` | `Identity` | settings key `identity/id` |
 | `measurement_manager::start()` | `Measurement` in `measurement_manager.cpp`, built on first use | `load_cell()`, `client()`, and the device ID as at boot; thread priority 2. Started only if the load cell did |
 | `power_manager::start( pmic_ready )` | `Power`, `Activity` and `Indicator` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks and idle power-off only if the PMIC started), `led()`, `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |
-| `ui_manager::start()` | the thread in `ui_manager.cpp`, which draws a placeholder screen for now | the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: on the XIAO, the Sharp LS013B7DH03 (`sharp,ls0xx`) on SPIM22 (SCLK P1.03, SI P1.07, SCS P1.08, DISP P1.30, EXTCOMIN P1.29 at 60 Hz); an SDL window on native_sim (`display_sim.conf`, `display_sim.overlay`); thread priority 8 |
+| `ui_manager::start()` | the thread in `ui_manager.cpp`, which draws a placeholder screen for now | the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: on the XIAO, the Sharp LS013B7DH03 (`sharp,ls0xx`) on SPIM22 (SCLK P1.03, SI P1.07, SCS P1.08, DISP P1.30, EXTCOMIN P1.29 at 60 Hz); on native_sim a dummy display (`zephyr,dummy-dc`), or an SDL window with `display_sim.conf` and `display_sim.overlay`; set to 1 bit per pixel (`PIXEL_FORMAT_MONO01`) before `lvgl_init()` (`CONFIG_LV_Z_AUTO_INIT=n`); thread priority 8 |
 | none: `button_svc` registers itself (`INPUT_CALLBACK_DEFINE`) | a `gesture::Recognizer` in `button_svc.cpp`, on the system work queue | the devicetree `jkp,button` chosen input device: `gpio-keys` on an emulated GPIO on native_sim, or the SDL window's touch input with `display_sim.overlay` (a click is a press); on the XIAO, the nPM1300's SHPHLD (`jkp,npm13xx-shphld`), its events interrupting on P1.26 (the PMIC's GPIO1); timings from Kconfig (`CONFIG_APP_BUTTON_*_MS`) |
 | `led_svc::led()` | `Led` on three Zephyr LEDs (`led_dt_spec`) | devicetree aliases `status-led-red`, `-green`, `-blue`: the XIAO's RGB LED on PWM20 (pwm-leds, active low, 1 ms period; red P1.22, green P1.24, blue P1.23), or emulated GPIOs (gpio-leds) on native_sim |
 | `pmic_svc::pmic()` | `Pmic` on `hal::zephyr::Npm13xxCharger` and `RegulatorShipMode` | devicetree aliases `pmic-charger` and `pmic-regulators`: the XIAO's nPM1300 (bit-banged I2C on P1.18/P1.17), or the emulated chip on native_sim |

@@ -130,9 +130,9 @@ west build -b xiao_nrf54lm20a/nrf54lm20a/cpuapp -d build/app_main-batlog just-ke
   -DEXTRA_CONF_FILE="debug.conf;battery_log.conf"
 ```
 
-It also builds and runs on `native_sim/native/64`, with an emulated ADS1220.
+It also builds and runs on `native_sim/native/64`, with an emulated ADS1220 and a dummy display.
 
-The display UI runs on `native_sim` in an SDL window (128 x 128, shown 4x). It needs an X server; the devcontainer points `DISPLAY` at the host's display 0 over TCP. On a Mac, with XQuartz:
+To see the display, run it in an SDL window (128 x 128, shown 4x). It needs an X server; the devcontainer points `DISPLAY` at the host's display 0 over TCP. On a Mac, with XQuartz:
 
 1. In XQuartz's settings, under Security, enable "Allow connections from network clients", then restart XQuartz.
 2. From XQuartz's own terminal (Applications > Terminal), run `xhost +localhost`. Repeat after each XQuartz restart.

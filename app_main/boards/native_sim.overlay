@@ -5,6 +5,7 @@
 / {
 	chosen {
 		jkp,button = &buttons;
+		zephyr,display = &lcd;
 	};
 
 	aliases {
@@ -14,6 +15,13 @@
 		status-led-red = &red_led;
 		status-led-green = &green_led;
 		status-led-blue = &blue_led;
+	};
+
+	/* The Sharp LS013B7DH03's size; display_sim.overlay shows it in a window. */
+	lcd: lcd {
+		compatible = "zephyr,dummy-dc";
+		width = <128>;
+		height = <128>;
 	};
 
 	/* The status LED on emulated GPIOs. */
@@ -42,6 +50,15 @@
 			zephyr,code = <INPUT_KEY_0>;
 		};
 	};
+};
+
+/* The board's SDL window and its touch input, which display_sim.overlay turns on. */
+&sdl_dc {
+	status = "disabled";
+};
+
+&input_sdl_touch {
+	status = "disabled";
 };
 
 /* An emulated ADS1220 on native_sim's SPI emulator bus, /DRDY on an emulated GPIO. */
