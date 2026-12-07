@@ -31,6 +31,7 @@ namespace power_manager
     if( millivolts <= curve.front().millivolts ) {
         return 0;
     }
+
     for( std::size_t i = 1; i < curve.size(); ++i ) {
         if( millivolts <= curve[i].millivolts ) {
             Point const low = curve[i - 1];
@@ -39,6 +40,7 @@ namespace power_manager
                                                                 ( high.millivolts - low.millivolts ) );
         }
     }
+
     return 100;
 }
 

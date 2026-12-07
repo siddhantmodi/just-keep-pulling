@@ -36,11 +36,13 @@ inline constexpr std::size_t name_size = name_prefix.size() + name_digits + 1;
     for( std::size_t i = 0; i < name_prefix.size(); ++i ) {
         name[i] = name_prefix[i];
     }
+
     unsigned number = ( ( static_cast<unsigned>( id[id.size() - 2] ) << 8U ) | id[id.size() - 1] ) % 10000U;
     for( std::size_t i = name_size - 2; i >= name_prefix.size(); --i ) {
         name[i] = static_cast<char>( '0' + ( number % 10U ) );
         number /= 10U;
     }
+
     return name;
 }
 

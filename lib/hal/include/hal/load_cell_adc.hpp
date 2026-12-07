@@ -58,6 +58,7 @@ inline constexpr std::array all_sample_rates{ SampleRate::sps20,  SampleRate::sp
             return rate;
         }
     }
+
     return std::unexpected( std::errc::not_supported );
 }
 

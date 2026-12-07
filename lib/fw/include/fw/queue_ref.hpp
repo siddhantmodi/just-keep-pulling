@@ -62,6 +62,7 @@ public:
         if( auto ret = err::check( k_msgq_get( queue_, &item, timeout ) ); !ret ) {
             return std::unexpected( ret.error() );
         }
+
         return item;
     }
 

@@ -99,10 +99,12 @@ static int write_registers( const struct device *dev, const uint8_t regs[REGISTE
     if( ret < 0 ) {
         return ret;
     }
+
     if( memcmp( &rx[1], regs, REGISTER_COUNT ) != 0 ) {
         LOG_ERR( "register readback mismatch: %02x %02x %02x %02x", rx[1], rx[2], rx[3], rx[4] );
         return -EIO;
     }
+
     return 0;
 }
 
@@ -113,6 +115,7 @@ static int data_rate_bits( uint16_t samples_per_second )
             return (int)i;
         }
     }
+
     return -ENOTSUP;
 }
 
@@ -144,6 +147,7 @@ int ads1220_start( const struct device *dev, uint16_t samples_per_second )
     if( ret < 0 ) {
         return ret;
     }
+
     data->started = true;
     return 0;
 }
@@ -158,10 +162,12 @@ int ads1220_read( const struct device *dev, struct ads1220_sample *sample, k_tim
     if( !data->started ) {
         return -EPERM;
     }
+
     ret = k_sem_take( &data->drdy_sem, timeout );
     if( ret < 0 ) {
         return -EAGAIN;
     }
+
     K_SPINLOCK( &data->lock )
     {
         sample->ready_us = data->ready_us;
@@ -227,6 +233,7 @@ static void drdy_handler( const struct device *port, struct gpio_callback *cb, u
             if( k_sem_count_get( &data->drdy_sem ) > 0 ) {
                 data->lost++; /* the previous conversion was never read */
             }
+
             data->ready_us = now_us();
             ready = true;
         }
@@ -254,11 +261,13 @@ static int ads1220_init( const struct device *dev )
     if( ret < 0 ) {
         return ret;
     }
+
     gpio_init_callback( &data->drdy_cb, drdy_handler, BIT( config->drdy.pin ) );
     ret = gpio_add_callback_dt( &config->drdy, &data->drdy_cb );
     if( ret < 0 ) {
         return ret;
     }
+
     ret = gpio_pin_interrupt_configure_dt( &config->drdy, GPIO_INT_EDGE_TO_ACTIVE );
     if( ret < 0 ) {
         return ret;
@@ -268,6 +277,7 @@ static int ads1220_init( const struct device *dev )
     if( ret < 0 ) {
         return ret;
     }
+
     k_busy_wait( RESET_TIME_US );
 
     build_registers( config, 0, regs );
@@ -276,6 +286,7 @@ static int ads1220_init( const struct device *dev )
         LOG_ERR( "not responding: %d", ret );
         return ret;
     }
+
     return send_command( dev, CMD_POWERDOWN );
 }
 

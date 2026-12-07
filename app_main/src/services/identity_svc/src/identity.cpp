@@ -46,6 +46,7 @@ fw::Result<DeviceId> parse_device_id( std::string_view hex ) noexcept
     if( hex.size() != device_id_hex_length ) {
         return std::unexpected( std::errc::invalid_argument );
     }
+
     std::uint64_t value = 0;
     auto const [end, error] = std::from_chars( hex.begin(), hex.end(), value, 16 );
     if( error != std::errc{} || end != hex.end() ) {
@@ -56,6 +57,7 @@ fw::Result<DeviceId> parse_device_id( std::string_view hex ) noexcept
         byte = static_cast<std::uint8_t>( value );
         value >>= 8U;
     }
+
     return id;
 }
 
@@ -67,6 +69,7 @@ std::array<char, device_id_hex_length + 1> format_device_id( const DeviceId &id 
         text[2 * i] = digits[id[i] >> 4];
         text[( 2 * i ) + 1] = digits[id[i] & 0x0F];
     }
+
     return text; // NUL-terminated: the last element stays 0
 }
 
@@ -78,6 +81,7 @@ fw::Result<> Identity::init()
         log_id( "device ID", id_ );
         return {};
     }
+
     if( !saved && saved.error() != std::errc::no_such_file_or_directory ) {
         LOG_WRN( "device ID unreadable (%d), generating a new one", fw::err::to_zephyr( saved.error() ) );
     }
@@ -93,6 +97,7 @@ fw::Result<> Identity::init()
         LOG_ERR( "device ID not saved, a new one will be generated at the next boot: %d", fw::err::to_zephyr( ret.error() ) );
         return ret;
     }
+
     return {};
 }
 
@@ -106,9 +111,11 @@ fw::Result<> Identity::set_id( const DeviceId &id )
     if( !is_usable( id ) ) {
         return std::unexpected( std::errc::invalid_argument );
     }
+
     if( auto ret = fw::settings::save( id_key, id ); !ret ) {
         return ret;
     }
+
     log_id( "device ID saved for the next boot:", id );
     return {};
 }

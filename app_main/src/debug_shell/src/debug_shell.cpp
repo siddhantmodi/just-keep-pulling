@@ -49,10 +49,12 @@ int cmd_id_set( const shell *sh, size_t /*argc*/, char **argv )
         shell_error( sh, "expected %u hex digits", static_cast<unsigned>( identity_svc::device_id_hex_length ) );
         return -EINVAL;
     }
+
     if( auto ret = identity_svc::identity().set_id( *id ); !ret ) {
         shell_error( sh, "not set: %d", fw::err::to_zephyr( ret.error() ) );
         return fw::err::to_zephyr( ret.error() );
     }
+
     shell_print( sh, "device ID saved; used from the next boot" );
     return 0;
 }
@@ -69,6 +71,7 @@ void print_supported_rates( const shell *sh )
     for( hal::SampleRate const rate : hal::all_sample_rates ) {
         shell_fprintf( sh, SHELL_ERROR, " %u", hal::samples_per_second( rate ) );
     }
+
     shell_fprintf( sh, SHELL_ERROR, "\n" );
 }
 
@@ -83,10 +86,12 @@ int cmd_rate_set( const shell *sh, size_t /*argc*/, char **argv )
         print_supported_rates( sh );
         return -EINVAL;
     }
+
     if( auto ret = load_cell_svc::load_cell().set_sample_rate( *rate ); !ret ) {
         shell_error( sh, "not set: %d", fw::err::to_zephyr( ret.error() ) );
         return fw::err::to_zephyr( ret.error() );
     }
+
     shell_print( sh, "sample rate set; it applies from the next measurement" );
     return 0;
 }
@@ -105,6 +110,7 @@ const char *charge_name( hal::ChargeState charge )
     case hal::ChargeState::idle:
         break;
     }
+
     return "not charging";
 }
 
@@ -115,6 +121,7 @@ int cmd_battery( const shell *sh, size_t /*argc*/, char ** /*argv*/ )
         shell_error( sh, "no reading: %d", fw::err::to_zephyr( battery.error() ) );
         return fw::err::to_zephyr( battery.error() );
     }
+
     hal::BatteryStatus const &status = battery->status;
     shell_print( sh, "%u %%, %u mV, %d uA, die %d.%01d C, %s, USB %s", battery->percent, static_cast<unsigned>( status.millivolts ),
                  static_cast<int>( status.microamps ), static_cast<int>( status.die_millicelsius / 1000 ),
@@ -138,6 +145,7 @@ int publish( const shell *sh, const channels::ConfigCommand &command )
         shell_error( sh, "not sent: %d", fw::err::to_zephyr( ret.error() ) );
         return fw::err::to_zephyr( ret.error() );
     }
+
     return 0;
 }
 
@@ -160,6 +168,7 @@ int cmd_measure( const shell *sh, size_t /*argc*/, char **argv )
     if( auto ret = publish( sh, progressor::Opcode::start_measurement ); ret != 0 ) {
         return ret;
     }
+
     k_sleep( K_SECONDS( seconds ) );
     return publish( sh, progressor::Opcode::stop_measurement );
 }
@@ -169,12 +178,14 @@ int cmd_calibrate( const shell *sh, size_t /*argc*/, char **argv )
     if( std::strcmp( argv[1], "reset" ) == 0 ) {
         return publish( sh, { .type = channels::ConfigCommand::Type::reset_calibration, .calibration_kg = 0.0F, .samples_per_second = 0 } );
     }
+
     char *end = nullptr;
     float const kg = std::strtof( argv[1], &end );
     if( end == argv[1] || *end != '\0' || !std::isfinite( kg ) || kg < 0.0F ) {
         shell_error( sh, "expected a load in kg (0 or more), or reset" );
         return -EINVAL;
     }
+
     return publish( sh, { .type = channels::ConfigCommand::Type::add_calibration_point, .calibration_kg = kg, .samples_per_second = 0 } );
 }
 

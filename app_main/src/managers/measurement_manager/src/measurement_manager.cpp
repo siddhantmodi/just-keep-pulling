@@ -85,6 +85,7 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
             // Failures are logged by the manager, which stops measuring if they persist.
             std::ignore = measurement().sample();
         }
+
         if( auto const dropped = dropped_events.exchange( 0, std::memory_order_relaxed ); dropped != 0 ) {
             LOG_WRN( "event queue full, %u events dropped", static_cast<unsigned>( dropped ) );
         }
@@ -112,6 +113,7 @@ fw::Result<> start()
     if( auto ret = measurement().start(); !ret ) {
         return ret;
     }
+
     k_thread_start( measurement_manager_thread );
     return {};
 }

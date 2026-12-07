@@ -44,6 +44,7 @@ struct Rgb {
     case Color::off:
         break;
     }
+
     return {};
 }
 
@@ -63,6 +64,7 @@ struct Rgb {
     } else if( look.effect == Effect::blink ) {
         fraction = since_start.count() % blink_period.count() < blink_on.count() ? 1.0F : 0.0F;
     }
+
     return colored( look.color, scaled( fraction, look.percent ) );
 }
 
@@ -93,6 +95,7 @@ struct Rgb {
         float const position = static_cast<float>( since_start.count() ) / static_cast<float>( rainbow_duration.count() ) * ( 2.0F / 3.0F );
         return hue( position, percent );
     }
+
     float const fade = static_cast<float>( ( since_start - rainbow_duration ).count() ) / static_cast<float>( intro_fade.count() );
     return blend( hue( 2.0F / 3.0F, percent ), frame( next, std::chrono::milliseconds{ 0 } ), std::min( fade, 1.0F ) );
 }

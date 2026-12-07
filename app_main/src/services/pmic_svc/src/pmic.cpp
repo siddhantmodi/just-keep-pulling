@@ -20,10 +20,12 @@ fw::Result<> Pmic::init()
         LOG_ERR( "charger not ready: %d", fw::err::to_zephyr( ret.error() ) );
         return ret;
     }
+
     if( auto ret = power_off_.init(); !ret ) {
         LOG_ERR( "regulators not ready: %d", fw::err::to_zephyr( ret.error() ) );
         return ret;
     }
+
     return {};
 }
 
@@ -34,6 +36,7 @@ fw::Result<hal::BatteryStatus> Pmic::read_battery()
         LOG_ERR( "battery read failed: %d", fw::err::to_zephyr( status.error() ) );
         return status;
     }
+
     LOG_DBG( "battery %u mV%s%s", static_cast<unsigned>( status->millivolts ), status->charging() ? ", charging" : "",
              status->external_power ? ", USB" : "" );
     return status;
@@ -46,6 +49,7 @@ fw::Result<> Pmic::ship_mode()
     if( !ret ) {
         LOG_ERR( "ship mode failed: %d", fw::err::to_zephyr( ret.error() ) );
     }
+
     return ret;
 }
 

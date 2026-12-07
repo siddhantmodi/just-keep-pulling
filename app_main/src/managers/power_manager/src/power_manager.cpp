@@ -182,6 +182,7 @@ fw::Result<> handle( const Event &event )
     case Event::Type::button:
         return activity().on_button( event.gesture );
     }
+
     return {};
 }
 
@@ -192,9 +193,11 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
         if( !event ) {
             continue;
         }
+
         if( auto ret = handle( *event ); !ret ) {
             LOG_ERR( "event %u failed: %d", static_cast<unsigned>( event->type ), fw::err::to_zephyr( ret.error() ) );
         }
+
         if( auto const dropped = dropped_events.exchange( 0, std::memory_order_relaxed ); dropped != 0 ) {
             LOG_WRN( "event queue full, %u events dropped", static_cast<unsigned>( dropped ) );
         }
@@ -219,6 +222,7 @@ fw::Result<> start( bool pmic_ready )
     if( auto ret = indicator().start(); !ret ) {
         LOG_WRN( "status LED not set: %d", fw::err::to_zephyr( ret.error() ) );
     }
+
     fw::Result<> first{};
     if( pmic_ready ) {
         first = power().check();
@@ -226,6 +230,7 @@ fw::Result<> start( bool pmic_ready )
         auto const interval = K_SECONDS( activity_check_interval.count() );
         k_timer_start( &power_manager_activity_timer, interval, interval );
     }
+
     k_thread_start( power_manager_thread );
     return first;
 }

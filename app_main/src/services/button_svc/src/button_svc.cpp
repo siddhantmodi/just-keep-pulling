@@ -83,6 +83,7 @@ void on_keys( k_work * /*work*/ )
         for( auto due = recognizer.deadline(); due && *due <= now; due = recognizer.deadline() ) {
             handle( recognizer.on_deadline( *due ) );
         }
+
         handle( key.pressed ? recognizer.on_press( now ) : recognizer.on_release( now ) );
     }
 }
@@ -92,11 +93,13 @@ void on_input( input_event *event, void * /*user_data*/ )
     if( event->type != INPUT_EV_KEY ) {
         return;
     }
+
     KeyEvent const key{ .pressed = event->value != 0, .uptime_ms = k_uptime_get() };
     if( k_msgq_put( &button_svc_keys, &key, K_NO_WAIT ) != 0 ) {
         LOG_WRN( "key event dropped" );
         return;
     }
+
     k_work_submit( &keys_work );
 }
 

@@ -65,6 +65,7 @@ fw::Result<> start()
     if( !device_is_ready( display ) ) {
         return std::unexpected( std::errc::no_such_device );
     }
+
     k_thread_start( ui_manager_thread );
     return {};
 }

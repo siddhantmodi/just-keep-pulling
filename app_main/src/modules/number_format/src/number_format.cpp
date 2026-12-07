@@ -42,6 +42,7 @@ Text format( float kg, Unit unit ) noexcept
         if( tenths < 0 ) {
             *end++ = '-';
         }
+
         long const magnitude = std::labs( tenths );
         end = std::to_chars( end, last, magnitude / 10 ).ptr;
         *end++ = '.';

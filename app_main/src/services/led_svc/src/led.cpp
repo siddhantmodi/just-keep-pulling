@@ -70,11 +70,13 @@ fw::Result<> Led::show( const Look &look )
     if( look == look_ && written_valid_ && !ends_intro ) {
         return {};
     }
+
     look_ = look;
     look_start_ms_ = k_uptime_get();
     if( ends_intro ) {
         intro_ = false;
     }
+
     return render();
 }
 
@@ -115,6 +117,7 @@ fw::Result<> Led::render()
             look_start_ms_ = intro_start_ms_ + ( rainbow_duration + intro_fade ).count();
         }
     }
+
     if( !intro_ ) {
         rgb = frame( look_, std::chrono::milliseconds{ now - look_start_ms_ } );
     }
@@ -124,6 +127,7 @@ fw::Result<> Led::render()
     } else {
         k_work_cancel_delayable( &ticker_.work );
     }
+
     return write( rgb );
 }
 
@@ -132,6 +136,7 @@ fw::Result<> Led::write( Rgb rgb )
     if( written_valid_ && rgb == written_ ) {
         return {};
     }
+
     // All three are set; the first failure is returned.
     fw::Result<> result{};
     for( auto [led, level] : { std::pair{ &red_, rgb.red }, std::pair{ &green_, rgb.green }, std::pair{ &blue_, rgb.blue } } ) {

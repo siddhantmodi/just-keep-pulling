@@ -120,6 +120,7 @@ fw::Result<> Client::send_progressor( std::span<const std::uint8_t> packet )
     if( conn == nullptr ) {
         return std::unexpected( std::errc::not_connected );
     }
+
     fw::Result<> result{};
     const bt_gatt_attr &data_point = ble_svc::tindeq_data_point();
     if( !bt_gatt_is_subscribed( conn, &data_point, BT_GATT_CCC_NOTIFY ) ) {
@@ -149,6 +150,7 @@ fw::Result<> Client::send_progressor( std::span<const std::uint8_t> packet )
             }
         }
     }
+
     bt_conn_unref( conn );
     return result;
 }
@@ -159,6 +161,7 @@ std::uint16_t Client::att_mtu() const
     if( conn == nullptr ) {
         return default_att_mtu;
     }
+
     std::uint16_t const mtu = bt_gatt_get_mtu( conn );
     bt_conn_unref( conn );
     return mtu;
@@ -174,6 +177,7 @@ fw::Result<> Client::set_streaming( bool streaming )
     if( conn == nullptr ) {
         return std::unexpected( std::errc::not_connected );
     }
+
     auto result = fw::err::check( bt_conn_le_param_update( conn, streaming ? &streaming_params : &idle_params ) );
     bt_conn_unref( conn );
     return result;
@@ -185,6 +189,7 @@ fw::Result<> Client::disconnect()
     if( conn == nullptr ) {
         return std::unexpected( std::errc::not_connected );
     }
+
     auto result = fw::err::check( bt_conn_disconnect( conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN ) );
     bt_conn_unref( conn );
     return result;
@@ -212,6 +217,7 @@ bool Client::on_disconnected()
     if( conn == nullptr ) {
         return false;
     }
+
     bt_conn_unref( conn );
     return true;
 }
@@ -273,6 +279,7 @@ fw::Result<> start_fast_advertising()
     if( auto ret = start_advertising( fast_advertising_interval ); !ret && ret.error() != std::errc::connection_already_in_progress ) {
         return ret;
     }
+
     k_work_reschedule( &ble_svc_slow_adv_work, fast_advertising_duration );
     return {};
 }
@@ -289,11 +296,13 @@ void slow_down_advertising( k_work * /*work*/ )
     if( instance.connected() ) {
         return;
     }
+
     (void)bt_le_adv_stop();
     if( auto ret = start_advertising( slow_advertising_interval ); !ret ) {
         LOG_ERR( "slow advertising start failed: %d", fw::err::to_zephyr( ret.error() ) );
         return;
     }
+
     LOG_DBG( "advertising slowly" );
 }
 
@@ -305,6 +314,7 @@ void on_connected( bt_conn *conn, std::uint8_t err )
         LOG_INF( "connection dropped during setup: 0x%02x", err );
         return;
     }
+
     instance.on_connected( conn );
     k_work_cancel_delayable( &ble_svc_slow_adv_work );
     LOG_INF( "connected" );
@@ -319,6 +329,7 @@ void on_disconnected( bt_conn * /*conn*/, std::uint8_t reason )
     if( !instance.on_disconnected() ) {
         return;
     }
+
     LOG_INF( "disconnected: 0x%02x", reason );
     if( auto ret = channels::ble.publish( { .connected = false }, channels::lock_timeout ); !ret ) {
         LOG_ERR( "connection publish failed: %d", fw::err::to_zephyr( ret.error() ) );
@@ -365,17 +376,20 @@ fw::Result<> init()
         LOG_ERR( "bt_enable failed: %d", fw::err::to_zephyr( ret.error() ) );
         return ret;
     }
+
     // The GAP device name, which clients read after connecting.
     if( auto ret = fw::err::check( bt_set_name( name.data() ) ); !ret ) {
         LOG_ERR( "bt_set_name failed: %d", fw::err::to_zephyr( ret.error() ) );
         return ret;
     }
+
     bt_gatt_cb_register( &gatt_callbacks );
 
     if( auto ret = start_fast_advertising(); !ret ) {
         LOG_ERR( "advertising start failed: %d", fw::err::to_zephyr( ret.error() ) );
         return ret;
     }
+
     LOG_INF( "advertising as \"%s\"", name.data() );
     return {};
 }

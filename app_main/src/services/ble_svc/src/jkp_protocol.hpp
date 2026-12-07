@@ -56,6 +56,7 @@ inline constexpr std::size_t sample_rate_size = 2;
     if( value.size() != calibration_kg_size ) {
         return std::unexpected( std::errc::message_size );
     }
+
     auto const bits = static_cast<std::uint32_t>( value[0] ) | ( static_cast<std::uint32_t>( value[1] ) << 8U ) |
                       ( static_cast<std::uint32_t>( value[2] ) << 16U ) | ( static_cast<std::uint32_t>( value[3] ) << 24U );
     auto const kg = std::bit_cast<float>( bits );
@@ -63,6 +64,7 @@ inline constexpr std::size_t sample_rate_size = 2;
     if( !( kg >= 0.0F && kg <= std::numeric_limits<float>::max() ) ) {
         return std::unexpected( std::errc::invalid_argument );
     }
+
     return kg;
 }
 
@@ -72,9 +74,11 @@ inline constexpr std::size_t sample_rate_size = 2;
     if( value.size() != 1 ) {
         return std::unexpected( std::errc::message_size );
     }
+
     if( value[0] != reset_calibration_value ) {
         return std::unexpected( std::errc::invalid_argument );
     }
+
     return {};
 }
 
@@ -90,6 +94,7 @@ inline constexpr std::size_t sample_rate_size = 2;
     if( value.size() != sample_rate_size ) {
         return std::unexpected( std::errc::message_size );
     }
+
     return hal::to_sample_rate( static_cast<std::uint16_t>( value[0] | ( value[1] << 8U ) ) );
 }
 

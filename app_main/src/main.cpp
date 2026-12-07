@@ -43,6 +43,7 @@ void log_reset_cause()
     if( hwinfo_get_reset_cause( &cause ) != 0 ) {
         return;
     }
+
     struct Name {
         std::uint32_t bit;
         const char *name;
@@ -61,6 +62,7 @@ void log_reset_cause()
             LOG_INF( "reset cause: %s", name );
         }
     }
+
     (void)hwinfo_clear_reset_cause();
 }
 
@@ -105,6 +107,7 @@ int main()
     if( !pmic_ready ) {
         LOG_ERR( "PMIC init failed: %d", fw::err::to_zephyr( pmic_ready.error() ) );
     }
+
     if( auto started = power_manager::start( pmic_ready.has_value() ); !started ) {
         LOG_ERR( "first battery reading failed: %d", fw::err::to_zephyr( started.error() ) );
     }

@@ -45,6 +45,7 @@ std::int32_t next_conversion( void * /*context*/, std::uint32_t /*index*/ )
     if( holding.load( std::memory_order_relaxed ) ) {
         return held_raw.load( std::memory_order_relaxed );
     }
+
     std::int64_t const now = k_uptime_get();
     auto const step = static_cast<std::int32_t>( peak * std::min( now - last_ms, ramp_ms ) / ramp_ms );
     last_ms = now;
@@ -59,6 +60,7 @@ int init()
     if( !gpio_is_ready_dt( &button ) || gpio_pin_configure_dt( &button, GPIO_INPUT ) != 0 ) {
         return -ENODEV;
     }
+
     ads1220_emul_set_source( EMUL_DT_GET( DT_NODELABEL( load_cell_adc ) ), next_conversion, nullptr );
     return 0;
 }

@@ -85,6 +85,7 @@ private:
     case Opcode::remove_calibration_point:
         return static_cast<Opcode>( value );
     }
+
     return std::unexpected( std::errc::not_supported );
 }
 
@@ -94,9 +95,11 @@ private:
     if( bytes.size() == 1 + size ) {
         return bytes.subspan( 1 );
     }
+
     if( bytes.size() == 2 + size && bytes[1] == size ) {
         return bytes.subspan( 2 );
     }
+
     return std::unexpected( std::errc::invalid_argument );
 }
 
@@ -113,10 +116,12 @@ fw::Result<Command> decode_command( std::span<const std::uint8_t> bytes ) noexce
     if( bytes.empty() ) {
         return std::unexpected( std::errc::invalid_argument );
     }
+
     auto opcode = to_opcode( bytes[0] );
     if( !opcode ) {
         return std::unexpected( opcode.error() );
     }
+
     Command command{ .opcode = *opcode };
     switch( *opcode ) {
     case Opcode::add_calibration_point:
@@ -125,6 +130,7 @@ fw::Result<Command> decode_command( std::span<const std::uint8_t> bytes ) noexce
         if( !value ) {
             return std::unexpected( value.error() );
         }
+
         command.kg = std::bit_cast<float>( get_u32( *value ) );
         break;
     }
@@ -134,6 +140,7 @@ fw::Result<Command> decode_command( std::span<const std::uint8_t> bytes ) noexce
         if( !value ) {
             return std::unexpected( value.error() );
         }
+
         command.samples_per_second = static_cast<std::uint16_t>( ( *value )[0] | ( ( *value )[1] << 8 ) );
         break;
     }
@@ -143,12 +150,14 @@ fw::Result<Command> decode_command( std::span<const std::uint8_t> bytes ) noexce
         if( !value ) {
             return std::unexpected( value.error() );
         }
+
         command.index = ( *value )[0];
         break;
     }
     default:
         break;
     }
+
     return command;
 }
 
@@ -165,6 +174,7 @@ Packet encode_app_version( std::string_view version ) noexcept
     for( char const c : version.substr( 0, max_payload_size ) ) {
         writer.put_u8( static_cast<std::uint8_t>( c ) );
     }
+
     return writer.finish();
 }
 
@@ -174,6 +184,7 @@ Packet encode_progressor_id( const ProgressorId &id ) noexcept
     for( std::uint8_t const byte : id | std::views::reverse ) {
         writer.put_u8( byte );
     }
+
     return writer.finish();
 }
 
@@ -182,11 +193,13 @@ fw::Result<Packet> encode_weight_measurements( std::span<const Sample> samples )
     if( samples.empty() || samples.size() > max_samples_per_packet ) {
         return std::unexpected( std::errc::invalid_argument );
     }
+
     PacketWriter writer{ ResponseCode::weight_measurement };
     for( const Sample &sample : samples ) {
         writer.put_f32( sample.kg );
         writer.put_u32( sample.timestamp_us );
     }
+
     return writer.finish();
 }
 

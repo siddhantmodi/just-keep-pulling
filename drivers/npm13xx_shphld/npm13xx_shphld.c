@@ -44,6 +44,7 @@ static int npm13xx_shphld_init( const struct device *dev )
     if( !device_is_ready( config->mfd ) ) {
         return -ENODEV;
     }
+
     data->dev = dev;
     gpio_init_callback( &data->event_cb, on_event, BIT( NPM13XX_EVENT_SHIPHOLD_PRESS ) | BIT( NPM13XX_EVENT_SHIPHOLD_RELEASE ) );
     return mfd_npm13xx_add_callback( config->mfd, &data->event_cb );

@@ -198,6 +198,7 @@ TEST_F( ActivityTest, PullsKeepItAwake )
         idle_for( 60s );
         activity_.on_pull();
     }
+
     EXPECT_EQ( activity_.idle(), 0s ); // an hour of pulls: no disconnect (StrictMock fails on any call)
 }
 

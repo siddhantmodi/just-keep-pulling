@@ -45,6 +45,7 @@ public:
         if( !saved_state.empty() && nrf_fuel_gauge_state_compatible_check( saved_state.data(), saved_state.size() ) != 0 ) {
             return std::unexpected( std::errc::invalid_argument );
         }
+
         nrf_fuel_gauge_init_parameters parameters{};
         parameters.v0 = volts( status );
         parameters.i0 = discharge_amps( status );
@@ -55,19 +56,23 @@ public:
         if( auto ret = fw::err::check( nrf_fuel_gauge_init( &parameters, nullptr ) ); !ret ) {
             return ret;
         }
+
         nrf_fuel_gauge_ext_state_info_data limit{};
         limit.charge_current_limit = static_cast<float>( charge_microamps_ ) / 1e6F;
         if( auto ret = fw::err::check( nrf_fuel_gauge_ext_state_update( NRF_FUEL_GAUGE_EXT_STATE_INFO_CHARGE_CURRENT_LIMIT, &limit ) ); !ret ) {
             return ret;
         }
+
         nrf_fuel_gauge_ext_state_info_data term{};
         term.charge_term_current = static_cast<float>( term_microamps_ ) / 1e6F;
         if( auto ret = fw::err::check( nrf_fuel_gauge_ext_state_update( NRF_FUEL_GAUGE_EXT_STATE_INFO_TERM_CURRENT, &term ) ); !ret ) {
             return ret;
         }
+
         if( auto ret = inform_charge( status.charge ); !ret ) {
             return ret;
         }
+
         charge_ = status.charge;
         return {};
     }
@@ -78,25 +83,31 @@ public:
         if( auto ret = fw::err::check( nrf_fuel_gauge_ext_state_update( vbus, nullptr ) ); !ret ) {
             return std::unexpected( ret.error() );
         }
+
         if( status.charge != charge_ ) {
             if( auto ret = inform_charge( status.charge ); !ret ) {
                 return std::unexpected( ret.error() );
             }
+
             charge_ = status.charge;
         }
+
         float soc = 0.0F;
         if( elapsed.count() == 0 ) {
             if( auto ret = fw::err::check( nrf_fuel_gauge_soc_get( &soc ) ); !ret ) {
                 return std::unexpected( ret.error() );
             }
+
             return soc;
         }
+
         float const seconds = static_cast<float>( elapsed.count() ) / 1000.0F;
         if( auto ret =
                 fw::err::check( nrf_fuel_gauge_process( volts( status ), discharge_amps( status ), celsius( status ), seconds, &soc, nullptr ) );
             !ret ) {
             return std::unexpected( ret.error() );
         }
+
         return soc;
     }
 
@@ -148,6 +159,7 @@ private:
             data.charge_state = NRF_FUEL_GAUGE_CHARGE_STATE_IDLE;
             break;
         }
+
         return fw::err::check( nrf_fuel_gauge_ext_state_update( NRF_FUEL_GAUGE_EXT_STATE_INFO_CHARGE_STATE_CHANGE, &data ) );
     }
 

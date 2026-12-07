@@ -88,6 +88,7 @@ std::uint32_t read_u32( const std::vector<std::uint8_t> &bytes, std::size_t at )
     for( std::size_t i = 0; i < 4; ++i ) {
         value |= static_cast<std::uint32_t>( bytes.at( at + i ) ) << ( 8 * i );
     }
+
     return value;
 }
 
@@ -100,6 +101,7 @@ std::vector<progressor::Sample> samples_in( const std::vector<std::uint8_t> &pac
     for( std::size_t at = 2; at + 8 <= packet.size(); at += 8 ) {
         samples.push_back( { .kg = std::bit_cast<float>( read_u32( packet, at ) ), .timestamp_us = read_u32( packet, at + 4 ) } );
     }
+
     return samples;
 }
 
@@ -559,6 +561,7 @@ TEST_F( MeasurementTest, RepeatedFailedReadsStopTheMeasurement )
     for( unsigned i = 0; i < measurement_manager::max_read_failures; ++i ) {
         EXPECT_FALSE( measurement_.sample() );
     }
+
     EXPECT_FALSE( measurement_.measuring() );
 }
 

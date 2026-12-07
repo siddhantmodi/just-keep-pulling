@@ -34,6 +34,7 @@ bool Tracker::on_sample( float kg, std::chrono::microseconds timestamp ) noexcep
             below_end_since_.reset();
             ended_at_ = timestamp;
         }
+
         return false;
     }
 
@@ -48,6 +49,7 @@ bool Tracker::on_sample( float kg, std::chrono::microseconds timestamp ) noexcep
         peak_ = 0.0F;
         ended_at_.reset();
     }
+
     return false;
 }
 

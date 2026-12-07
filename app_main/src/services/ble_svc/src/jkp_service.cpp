@@ -59,6 +59,7 @@ ssize_t publish( const channels::ConfigCommand &command, std::uint16_t len )
         LOG_ERR( "configuration publish failed: %d", fw::err::to_zephyr( ret.error() ) );
         return BT_GATT_ERR( BT_ATT_ERR_UNLIKELY );
     }
+
     return len;
 }
 
@@ -68,6 +69,7 @@ fw::Result<std::array<std::uint8_t, ble_svc::jkp::calibration_size>> encoded_cal
     if( !state ) {
         return std::unexpected( state.error() );
     }
+
     return ble_svc::jkp::encode_calibration( std::to_underlying( state->status ), state->points, state->factor_g_per_code );
 }
 
@@ -77,6 +79,7 @@ ssize_t read_calibration( bt_conn *conn, const bt_gatt_attr *attr, void *buf, st
     if( !value ) {
         return BT_GATT_ERR( BT_ATT_ERR_UNLIKELY );
     }
+
     return bt_gatt_attr_read( conn, attr, buf, len, offset, value->data(), value->size() );
 }
 
@@ -86,10 +89,12 @@ ssize_t write_add_calibration_point( bt_conn * /*conn*/, const bt_gatt_attr * /*
     if( offset != 0 ) {
         return BT_GATT_ERR( BT_ATT_ERR_INVALID_OFFSET );
     }
+
     auto kg = ble_svc::jkp::decode_calibration_kg( { static_cast<const std::uint8_t *>( buf ), len } );
     if( !kg ) {
         return write_error( kg.error() );
     }
+
     LOG_INF( "calibration point at %d g requested", static_cast<int>( *kg * 1000.0F ) );
     return publish( { .type = channels::ConfigCommand::Type::add_calibration_point, .calibration_kg = *kg, .samples_per_second = 0 }, len );
 }
@@ -100,6 +105,7 @@ ssize_t write_reset_calibration( bt_conn * /*conn*/, const bt_gatt_attr * /*attr
     if( offset != 0 ) {
         return BT_GATT_ERR( BT_ATT_ERR_INVALID_OFFSET );
     }
+
     if( auto ret = ble_svc::jkp::decode_reset_calibration( { static_cast<const std::uint8_t *>( buf ), len } ); !ret ) {
         return write_error( ret.error() );
     }
@@ -119,10 +125,12 @@ ssize_t write_sample_rate( bt_conn * /*conn*/, const bt_gatt_attr * /*attr*/, co
     if( offset != 0 ) {
         return BT_GATT_ERR( BT_ATT_ERR_INVALID_OFFSET );
     }
+
     auto rate = ble_svc::jkp::decode_sample_rate( { static_cast<const std::uint8_t *>( buf ), len } );
     if( !rate ) {
         return write_error( rate.error() );
     }
+
     // Applied, and saved, by the measurement manager; a measurement already running keeps its rate.
     return publish(
         { .type = channels::ConfigCommand::Type::set_sample_rate, .calibration_kg = 0.0F, .samples_per_second = std::to_underlying( *rate ) }, len );
@@ -174,6 +182,7 @@ void notify_calibration( k_work * /*work*/ )
         LOG_ERR( "calibration not read: %d", fw::err::to_zephyr( value.error() ) );
         return;
     }
+
     // To every subscribed client; none is not an error.
     if( int const err = bt_gatt_notify( nullptr, &calibration_attr, value->data(), value->size() ); err != 0 && err != -ENOTCONN ) {
         LOG_DBG( "calibration not notified: %d", err );

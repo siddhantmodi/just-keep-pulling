@@ -39,6 +39,7 @@ namespace err
     if( rc < 0 ) {
         return std::unexpected( from_zephyr( rc ) );
     }
+
     return {};
 }
 

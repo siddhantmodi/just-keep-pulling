@@ -23,6 +23,7 @@ fw::Result<> fail_while_locked()
     if( test_mutex.lock_count == 1 ) {
         return std::unexpected( std::errc::io_error );
     }
+
     return {};
 }
 

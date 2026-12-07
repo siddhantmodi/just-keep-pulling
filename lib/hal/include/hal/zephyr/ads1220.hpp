@@ -42,6 +42,7 @@ public:
         if( !device_is_ready( dev_ ) ) {
             return std::unexpected( std::errc::no_such_device );
         }
+
         return {};
     }
 
@@ -56,6 +57,7 @@ public:
         if( auto ret = fw::err::check( ads1220_read( dev_, &sample, K_USEC( timeout.count() ) ) ); !ret ) {
             return std::unexpected( ret.error() );
         }
+
         return LoadCellSample{ .raw = sample.raw, .timestamp_us = sample.ready_us };
     }
 

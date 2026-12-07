@@ -131,6 +131,7 @@ TEST_F( GaugeTest, SavesTheStateEveryInterval )
     for( auto elapsed = 5s; elapsed < power_manager::gauge_save_interval; elapsed += 5s ) {
         ASSERT_TRUE( gauge_.update( reading, 5s ) );
     }
+
     testing::Mock::VerifyAndClearExpectations( &fuel_ );
 
     EXPECT_CALL( fuel_, save_state( _ ) );

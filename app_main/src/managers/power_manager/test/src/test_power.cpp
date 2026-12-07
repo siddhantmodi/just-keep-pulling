@@ -223,6 +223,7 @@ TEST_F( PowerTest, ChargingNeverPowersOff )
         ASSERT_TRUE( power_.check() );
         EXPECT_EQ( power_.next_check(), power_manager::check_interval );
     }
+
     EXPECT_TRUE( sent_.empty() );
 }
 

@@ -69,6 +69,7 @@ public:
         if( auto ret = err::check( zbus_chan_read( chan_, &msg, timeout ) ); !ret ) {
             return std::unexpected( ret.error() );
         }
+
         return msg;
     }
 

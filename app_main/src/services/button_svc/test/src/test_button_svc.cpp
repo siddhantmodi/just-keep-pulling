@@ -42,6 +42,7 @@ void PrintTo( Gesture gesture, std::ostream *os )
         *os << "long_completed";
         return;
     }
+
     *os << "Gesture(" << static_cast<int>( gesture ) << ")";
 }
 
@@ -68,6 +69,7 @@ std::optional<Gesture> next_gesture()
     if( k_msgq_get( &published, &message, K_NO_WAIT ) != 0 ) {
         return std::nullopt;
     }
+
     return message.gesture;
 }
 

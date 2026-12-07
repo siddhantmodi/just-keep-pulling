@@ -49,6 +49,7 @@ std::optional<Key> next_key()
     if( k_msgq_get( &keys, &key, delivery ) != 0 ) {
         return std::nullopt;
     }
+
     return key;
 }
 

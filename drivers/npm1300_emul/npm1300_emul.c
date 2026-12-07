@@ -129,6 +129,7 @@ static void write_event_register( struct npm1300_emul_data *data, uint8_t offset
         data->inten[group] &= ~value;
         break;
     }
+
     group_registers[0] = group_registers[1] = data->events[group];
     group_registers[2] = group_registers[3] = data->inten[group];
 }
@@ -141,6 +142,7 @@ static bool interrupt_active( const struct npm1300_emul_data *data )
             return true;
         }
     }
+
     return false;
 }
 
@@ -154,6 +156,7 @@ static void update_line( const struct emul *target )
     if( config->host_int.port == NULL ) {
         return;
     }
+
     K_SPINLOCK( &data->lock )
     {
         active = interrupt_active( data );
@@ -173,10 +176,12 @@ static void write_register( struct npm1300_emul_data *data, uint8_t base, uint8_
     if( base >= BASE_COUNT ) {
         return;
     }
+
     if( base == MAIN_BASE && offset >= MAIN_OFFSET_EVENTS && offset < MAIN_OFFSET_EVENTS + MAIN_EVENT_GROUPS * 4U ) {
         write_event_register( data, offset, value );
         return;
     }
+
     data->registers[base][offset] = value;
 
     if( base == ADC_BASE && offset >= ADC_OFFSET_TASK_VBAT && offset <= ADC_OFFSET_TASK_DIE && value != 0U ) {
@@ -210,12 +215,15 @@ static int npm1300_emul_transfer( const struct emul *target, struct i2c_msg *msg
             if( ( msg->flags & I2C_MSG_RESTART ) != 0U ) {
                 written = 0;
             }
+
             if( ( msg->flags & I2C_MSG_READ ) != 0U ) {
                 for( uint32_t i = 0; i < msg->len; i++, read++ ) {
                     msg->buf[i] = data->base < BASE_COUNT ? data->registers[data->base][(uint8_t)( data->offset + read )] : 0U;
                 }
+
                 continue;
             }
+
             for( uint32_t i = 0; i < msg->len; i++, written++ ) {
                 if( written == 0U ) {
                     data->base = msg->buf[i];

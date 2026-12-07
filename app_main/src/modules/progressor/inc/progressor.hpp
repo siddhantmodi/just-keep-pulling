@@ -104,6 +104,7 @@ struct Packet {
     if( fit == 0 ) {
         return 1;
     }
+
     return fit < max_samples_per_packet ? fit : max_samples_per_packet;
 }
 

@@ -34,6 +34,7 @@ public:
             min_raw_ = std::min( min_raw_, sample.raw );
             max_raw_ = std::max( max_raw_, sample.raw );
         }
+
         last_us_ = sample.timestamp_us;
 
         // Welford's running mean and variance.
@@ -59,6 +60,7 @@ public:
         if( count_ < 2 || last_us_ == first_us_ ) {
             return 0.0;
         }
+
         return ( count_ - 1 ) * 1e6 / static_cast<double>( last_us_ - first_us_ );
     }
 

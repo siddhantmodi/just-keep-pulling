@@ -46,6 +46,7 @@ ssize_t write_control_point( bt_conn * /*conn*/, const bt_gatt_attr * /*attr*/, 
     if( offset != 0 ) {
         return BT_GATT_ERR( BT_ATT_ERR_INVALID_OFFSET );
     }
+
     std::span const bytes{ static_cast<const std::uint8_t *>( buf ), len };
 
     // Malformed and unknown commands are accepted and ignored, as Crimpdeq does:
@@ -57,13 +58,16 @@ ssize_t write_control_point( bt_conn * /*conn*/, const bt_gatt_attr * /*attr*/, 
         } else {
             LOG_WRN( "malformed command (%u bytes) ignored", len );
         }
+
         return len;
     }
+
     LOG_DBG( "command 0x%02x", static_cast<unsigned>( command->opcode ) );
     if( auto ret = channels::progressor_command.publish( *command, channels::lock_timeout ); !ret ) {
         LOG_ERR( "command publish failed: %d", fw::err::to_zephyr( ret.error() ) );
         return BT_GATT_ERR( BT_ATT_ERR_UNLIKELY );
     }
+
     return len;
 }
 

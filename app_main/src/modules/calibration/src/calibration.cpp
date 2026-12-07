@@ -34,13 +34,16 @@ fw::Result<Mean> mean( std::span<const Point> points, bool zero_kg_only ) noexce
         if( zero_kg_only && point.kg != 0.0F ) {
             continue;
         }
+
         sum_raw += point.raw;
         sum_grams += static_cast<double>( point.kg ) * 1000.0;
         ++count;
     }
+
     if( count == 0 ) {
         return std::unexpected( std::errc::no_message );
     }
+
     return Mean{ .raw = sum_raw / static_cast<double>( count ), .grams = sum_grams / static_cast<double>( count ) };
 }
 
@@ -77,6 +80,7 @@ fw::Result<float> fit_factor( std::span<const Point> points ) noexcept
         sum_raw_grams += raw * grams;
         sum_raw_squared += raw * raw;
     }
+
     if( sum_raw_squared < std::numeric_limits<double>::epsilon() ) {
         return std::unexpected( std::errc::invalid_argument );
     }
@@ -85,6 +89,7 @@ fw::Result<float> fit_factor( std::span<const Point> points ) noexcept
     if( !is_plausible( factor ) ) {
         return std::unexpected( std::errc::result_out_of_range );
     }
+
     return factor;
 }
 

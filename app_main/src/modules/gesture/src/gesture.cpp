@@ -38,6 +38,7 @@ std::optional<Gesture> Recognizer::on_release( std::chrono::milliseconds now ) n
             state_ = State::first_up;
             return std::nullopt;
         }
+
         state_ = State::idle;
         return Gesture::single;
     case State::long_down:
@@ -56,6 +57,7 @@ std::optional<Gesture> Recognizer::on_deadline( std::chrono::milliseconds now ) 
     if( auto const due = deadline(); !due || now < *due ) {
         return std::nullopt;
     }
+
     switch( state_ ) {
     case State::first_down:
         state_ = State::long_down;

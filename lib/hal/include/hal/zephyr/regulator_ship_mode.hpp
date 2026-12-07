@@ -40,6 +40,7 @@ public:
         if( !device_is_ready( regulators_ ) ) {
             return std::unexpected( std::errc::no_such_device );
         }
+
         return {};
     }
 

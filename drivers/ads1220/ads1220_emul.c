@@ -95,6 +95,7 @@ static void start_converting( const struct emul *target )
         LOG_ERR( "data rate %u not emulated", rate_index );
         return;
     }
+
     period = K_USEC( USEC_PER_SEC / data_rates[rate_index] );
 
     data->conversions = 0;
@@ -124,11 +125,14 @@ static int ads1220_emul_io( const struct emul *target, const struct spi_config *
         if( len + buf->len > sizeof( tx ) ) {
             return -EIO;
         }
+
         if( buf->buf != NULL ) {
             memcpy( &tx[len], buf->buf, buf->len );
         }
+
         len += buf->len;
     }
+
     if( len == 0 ) {
         return -EIO;
     }
@@ -176,8 +180,10 @@ static int ads1220_emul_io( const struct emul *target, const struct spi_config *
         if( buf->buf != NULL ) {
             memcpy( buf->buf, &rx[len], MIN( buf->len, sizeof( rx ) - len ) );
         }
+
         len += buf->len;
     }
+
     return 0;
 }
 

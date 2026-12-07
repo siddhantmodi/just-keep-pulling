@@ -18,6 +18,7 @@ fw::Result<> Indicator::start()
     if( auto ret = led_.play_intro( led_percent ); !ret ) {
         return ret;
     }
+
     return show();
 }
 
@@ -41,6 +42,7 @@ fw::Result<> Indicator::show()
     } else if( connected_ ) {
         look = { .color = Color::green, .effect = Effect::solid, .percent = led_percent };
     }
+
     return led_.show( look );
 }
 

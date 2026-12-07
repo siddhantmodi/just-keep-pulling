@@ -149,6 +149,7 @@ TEST_F( Ads1220Test, TimestampsAreEvenlySpacedAtEveryRate )
             EXPECT_EQ( sample->timestamp_us - previous->timestamp_us, period ) << hal::samples_per_second( rate ) << " SPS";
             previous = sample;
         }
+
         ASSERT_TRUE( adc_.stop() );
     }
 }
@@ -185,6 +186,7 @@ TEST( SampleRateTest, ConvertsFromSamplesPerSecond )
     for( SampleRate const rate : hal::all_sample_rates ) {
         EXPECT_EQ( hal::to_sample_rate( hal::samples_per_second( rate ) ), rate );
     }
+
     for( std::uint16_t const unsupported : { 0, 100, 176, 2000 } ) {
         EXPECT_EQ( hal::to_sample_rate( unsupported ).error(), std::errc::not_supported ) << unsupported;
     }

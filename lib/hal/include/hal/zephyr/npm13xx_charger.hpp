@@ -42,6 +42,7 @@ public:
         if( !device_is_ready( dev_ ) ) {
             return std::unexpected( std::errc::no_such_device );
         }
+
         return {};
     }
 
@@ -50,6 +51,7 @@ public:
         if( auto ret = fw::err::check( sensor_sample_fetch( dev_ ) ); !ret ) {
             return std::unexpected( ret.error() );
         }
+
         auto voltage = channel( SENSOR_CHAN_GAUGE_VOLTAGE );
         auto current = channel( SENSOR_CHAN_GAUGE_AVG_CURRENT );
         auto die = channel( SENSOR_CHAN_DIE_TEMP );
@@ -83,15 +85,19 @@ private:
         if( ( status & status_complete ) != 0U ) {
             return ChargeState::complete;
         }
+
         if( ( status & status_trickle ) != 0U ) {
             return ChargeState::trickle;
         }
+
         if( ( status & status_constant_current ) != 0U ) {
             return ChargeState::constant_current;
         }
+
         if( ( status & status_constant_voltage ) != 0U ) {
             return ChargeState::constant_voltage;
         }
+
         return ChargeState::idle;
     }
 
@@ -101,6 +107,7 @@ private:
         if( auto ret = fw::err::check( sensor_channel_get( dev_, chan, &value ) ); !ret ) {
             return std::unexpected( ret.error() );
         }
+
         return value;
     }
 

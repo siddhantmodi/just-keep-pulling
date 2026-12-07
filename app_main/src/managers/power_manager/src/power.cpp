@@ -25,6 +25,7 @@ fw::Result<> Power::check()
     if( checked_ ) {
         since_reading_ += next_check_;
     }
+
     checked_ = true;
     return state_ == State::powering_off ? power_off() : check_battery();
 }
@@ -42,11 +43,13 @@ fw::Result<> Power::check_battery()
         monitor();
         return std::unexpected( status.error() );
     }
+
     if( auto level = gauge_.update( *status, since_reading_ ); level ) {
         percent_ = *level;
     } else {
         LOG_WRN( "fuel gauge update failed: %d", fw::err::to_zephyr( level.error() ) );
     }
+
     since_reading_ = std::chrono::milliseconds{ 0 };
     // Parsed by scripts/battery_log.py.
     LOG_DBG( "battery %u %%, %u mV, %d uA, %d mC, charge %u, usb %u", percent_, static_cast<unsigned>( status->millivolts ),
@@ -60,9 +63,11 @@ fw::Result<> Power::check_battery()
         if( state_ == State::confirming_low ) {
             LOG_INF( "battery recovered: %u mV", static_cast<unsigned>( status->millivolts ) );
         }
+
         monitor();
         return {};
     }
+
     if( state_ == State::monitoring ) {
         LOG_WRN( "battery low: %u mV, confirming", static_cast<unsigned>( status->millivolts ) );
         state_ = State::confirming_low;
@@ -75,6 +80,7 @@ fw::Result<> Power::check_battery()
     if( auto ret = client_.send_progressor( warning.bytes() ); !ret && ret.error() != std::errc::not_connected ) {
         LOG_WRN( "low-power warning not sent: %d", fw::err::to_zephyr( ret.error() ) );
     }
+
     state_ = State::powering_off;
     next_check_ = warning_delay;
     return {};
@@ -85,6 +91,7 @@ fw::Result<> Power::power_off()
     if( auto saved = gauge_.save(); !saved ) {
         LOG_WRN( "fuel gauge state not saved: %d", fw::err::to_zephyr( saved.error() ) );
     }
+
     auto ret = pmic_.ship_mode();
     // Still running: ship mode failed, or this board stays powered (native_sim).
     monitor();
