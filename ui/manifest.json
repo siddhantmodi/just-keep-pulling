@@ -1,0 +1,73 @@
+{
+ "layout": {
+  "status_cy": 10,
+  "bt_x": 4,
+  "bt_y": 2,
+  "batt_x": 101,
+  "batt_y": 4,
+  "bolt_x": 88,
+  "bolt_y": 4,
+  "rule1_y": 20,
+  "rule2_y": 101,
+  "rule_x0": 2,
+  "rule_x1": 125,
+  "value_baseline": 80,
+  "value_right": 103,
+  "unit_baseline": 80,
+  "unit_right": 124,
+  "peak_baseline": 121,
+  "peak_label_x": 4,
+  "peak_value_right": 124,
+  "toast_y": 102,
+  "toast_h": 26,
+  "toast_baseline": 122,
+  "tare_bar_y": 105,
+  "tare_bar_x0": 4,
+  "tare_bar_x1": 123,
+  "splash_baseline": 82,
+  "msg_baseline": 92,
+  "gg_baseline": 78,
+  "intro_baseline": 70,
+  "upd_title_baseline": 48,
+  "upd_bar_y": 57,
+  "upd_pct_baseline": 90,
+  "msg2_a_baseline": 58,
+  "msg2_b_baseline": 82
+ },
+ "fonts": {
+  "big": {
+   "px": 55,
+   "ascent": 55,
+   "descent": 11,
+   "digit_advance": 27.39,
+   "dot_advance": 12.27
+  },
+  "text": {
+   "px": 16,
+   "ascent": 16,
+   "descent": 4,
+   "digit_advance": 8.61,
+   "dot_advance": 4.38
+  }
+ },
+ "widths_big": {
+  "0.0": 67.0,
+  "99.9": 94.4,
+  "-9.9": 85.2,
+  "330": 82.2,
+  "OVER": 102.8,
+  "kg": 47.7,
+  "lb": 36.0
+ },
+ "fmt_examples": {
+  "0": "0.0",
+  "-0.04": "0.0",
+  "-0.3": "-0.3",
+  "-12.4": "-12",
+  "9.94": "9.9",
+  "99.94": "99.9",
+  "99.96": "100",
+  "104.6": "105",
+  "330.7": "331"
+ }
+}

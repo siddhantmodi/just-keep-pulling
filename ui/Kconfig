@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config JKP_UI_ASSETS
+	bool "Display UI assets"
+	depends on LVGL
+	help
+	  The fonts, icons and layout from ui/lvgl (jkp_ui_icons.h).

@@ -65,6 +65,7 @@ lib/
   gtest/              GoogleTest/GoogleMock as a Zephyr library (CONFIG_GTEST), test-only
 drivers/              Repo-owned Zephyr drivers and emulators: ADS1220 load-cell ADC (+ chip emulator), nPM1300 PMIC emulator
 include/jkp/          Their headers; dts/bindings/ holds their devicetree bindings
+ui/                   The display UI spec (ui/README.md) and its assets: screens, fonts (Barlow, SIL OFL), LVGL icons and layout (CONFIG_JKP_UI_ASSETS)
 docs/architecture.md  Design rules, layers, why C++, and when to revisit them
 docs/app_main.md      app_main's class diagram (Mermaid): interfaces, implementations, modules, drivers
 app_main/             The dynamometer firmware (XIAO nRF54LM20A; native_sim for tests)
@@ -72,7 +73,7 @@ app_main/             The dynamometer firmware (XIAO nRF54LM20A; native_sim for 
   debug.conf          Debug build variant: adds logging and the shell
   src/main.cpp
   src/channels/       zbus channels: the message contracts shared by every layer
-  src/managers/       Own a thread and an event queue (measurement_manager, power_manager)
+  src/managers/       Own a thread and an event queue (measurement_manager, power_manager, ui_manager)
   src/services/       One subsystem or peripheral each (identity_svc, load_cell_svc, ble_svc and its GATT services, pmic_svc, led_svc)
   src/modules/        Pure logic, no Zephyr (calibration, progressor)
   src/debug_shell/    "jkp" shell commands, debug builds only
@@ -150,6 +151,9 @@ Run these from this repo's directory; CI runs the same commands.
 ```sh
 # Unit tests (add --coverage --coverage-tool gcovr --enable-asan --enable-ubsan as CI does)
 west twister -T . -p native_sim/native/64 --tag unit --inline-logs
+
+# Screenshot tests: rewrite the golden PNGs (ui_manager/test/screens), then check them by eye against ui/screens
+JKP_UPDATE_SCREENS=1 west twister -T app_main/src/managers/ui_manager/test -p native_sim/native/64
 
 # Integration tests: the app on native_sim against a Bumble virtual BLE central
 west twister -T . -p native_sim/native/64 --tag integration --inline-logs
