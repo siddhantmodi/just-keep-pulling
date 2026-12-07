@@ -21,6 +21,7 @@ namespace
 {
 
 using namespace std::chrono_literals;
+using gesture::Gesture;
 using power_manager::activity_check_interval;
 using progressor::Opcode;
 using testing::_;
@@ -107,6 +108,81 @@ TEST_F( ActivityTest, CalibrationCommandsKeepItAwake )
     EXPECT_EQ( activity_.idle(), 0s );
 }
 
+TEST_F( ActivityTest, ButtonGesturesKeepItAwake )
+{
+    for( auto const gesture : { Gesture::single, Gesture::double_press, Gesture::long_started, Gesture::long_cancelled } ) {
+        idle_for( 200s );
+        ASSERT_TRUE( activity_.on_button( gesture ) );
+        EXPECT_EQ( activity_.idle(), 0s ) << static_cast<int>( gesture );
+    }
+}
+
+TEST_F( ActivityTest, ALongPressPowersOff )
+{
+    ON_CALL( fuel_, state_size() ).WillByDefault( Return( 4 ) );
+    ASSERT_TRUE( gauge_.update( {}, 0s ) ); // started, so there is a state to save
+    testing::InSequence const in_order;
+    EXPECT_CALL( fuel_, save_state( _ ) ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
+
+    EXPECT_TRUE( activity_.on_button( Gesture::long_completed ) );
+}
+
+TEST_F( ActivityTest, ALongPressDisconnectsTheClientThenPowersOff )
+{
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
+    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
+    ASSERT_TRUE( activity_.on_button( Gesture::long_completed ) ); // no ship mode yet: StrictMock
+
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_TRUE( activity_.on_client_connection( false ) );
+}
+
+TEST_F( ActivityTest, ALongPressPowersOffAtTheNextCheckIfTheClientStaysConnected )
+{
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
+    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
+    ASSERT_TRUE( activity_.on_button( Gesture::long_completed ) );
+
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_TRUE( activity_.check() );
+}
+
+TEST_F( ActivityTest, ALongPressPowersOffAtOnceIfTheDisconnectFails )
+{
+    for( auto const error : { std::errc::io_error, std::errc::not_connected } ) {
+        SCOPED_TRACE( static_cast<int>( error ) );
+        ASSERT_TRUE( activity_.on_client_connection( true ) );
+        EXPECT_CALL( client_, disconnect() ).WillOnce( Return( std::unexpected( error ) ) );
+        EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
+
+        EXPECT_TRUE( activity_.on_button( Gesture::long_completed ) );
+    }
+}
+
+TEST_F( ActivityTest, ActivityDoesNotCancelALongPressPowerOff )
+{
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
+    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
+    ASSERT_TRUE( activity_.on_button( Gesture::long_completed ) );
+
+    activity_.on_command( Opcode::tare );
+    activity_.on_pull();
+    ASSERT_TRUE( activity_.on_button( Gesture::single ) );
+
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_TRUE( activity_.on_client_connection( false ) );
+}
+
+TEST_F( ActivityTest, AFailedLongPressPowerOffStartsCountingAgain )
+{
+    idle_for( 200s );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
+
+    EXPECT_EQ( activity_.on_button( Gesture::long_completed ), std::unexpected( std::errc::io_error ) );
+    EXPECT_EQ( activity_.idle(), 0s );
+}
+
 TEST_F( ActivityTest, AMeasurementStartingOrStoppingKeepsItAwake )
 {
     idle_for( 200s );
@@ -116,7 +192,7 @@ TEST_F( ActivityTest, AMeasurementStartingOrStoppingKeepsItAwake )
 
 TEST_F( ActivityTest, PullsKeepItAwake )
 {
-    activity_.on_client_connection( true );
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
     activity_.on_measurement();
     for( int minute = 0; minute < 60; ++minute ) {
         idle_for( 60s );
@@ -127,7 +203,7 @@ TEST_F( ActivityTest, PullsKeepItAwake )
 
 TEST_F( ActivityTest, AMeasurementNobodyPullsOnIdlesLikeAConnection )
 {
-    activity_.on_client_connection( true );
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
     activity_.on_measurement();
     idle_for( 590s );
     EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
@@ -137,33 +213,33 @@ TEST_F( ActivityTest, AMeasurementNobodyPullsOnIdlesLikeAConnection )
 
 TEST_F( ActivityTest, WaitsLongerWithAClient )
 {
-    activity_.on_client_connection( true );
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
     idle_for( 590s ); // past the 300 s without a client
     EXPECT_EQ( activity_.idle(), 590s );
 }
 
 TEST_F( ActivityTest, DisconnectsTheClientThenPowersOff )
 {
-    activity_.on_client_connection( true );
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
     idle_for( 590s );
 
     EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
     ASSERT_TRUE( activity_.check() );
 
-    activity_.on_client_connection( false ); // the disconnection asked for
+    ASSERT_TRUE( activity_.on_client_connection( false ) ); // the disconnection asked for
     EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
     EXPECT_TRUE( activity_.check() );
 }
 
 TEST_F( ActivityTest, AReconnectionCancelsThePowerOff )
 {
-    activity_.on_client_connection( true );
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
     idle_for( 590s );
     EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
     ASSERT_TRUE( activity_.check() );
-    activity_.on_client_connection( false );
+    ASSERT_TRUE( activity_.on_client_connection( false ) );
 
-    activity_.on_client_connection( true );
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
     ASSERT_TRUE( activity_.check() ); // no power-off
     EXPECT_EQ( activity_.idle(), activity_check_interval );
 }

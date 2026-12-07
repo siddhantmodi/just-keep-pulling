@@ -65,9 +65,10 @@ classDiagram
             <<manager thread: inactivity>>
             +on_command(Opcode)
             +on_configuration()
-            +on_client_connection(bool)
+            +on_client_connection(bool) Result
             +on_measurement()
             +on_pull()
+            +on_button(Gesture) Result
             +check() Result
             +idle() seconds
         }
@@ -457,6 +458,7 @@ classDiagram
     Measurement ..> measurement_state : publishes
     Measurement ..> pull : publishes, at most every 10 s
     pull ..> Activity : listener, queue
+    button ..> Activity : listener, queue
     ButtonService ..> gesture : recognizer
     ButtonService ..> button : publishes
     ButtonService ..> npm13xx_shphld : key events, the XIAO's jkp,button
@@ -490,7 +492,7 @@ The measurement manager's thread takes `Event`s off its queue (fed by a zbus lis
 
 The power manager's thread reads the battery every 5 s (its timer posts an `Event`), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes and before ship mode, and resumed at boot, so a reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and, 0.5 s later, the PMIC enters ship mode. It is the only caller of `IPmic`.
 
-The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, and pulls reset it. The measurement manager publishes a pull (`channels::pull`) when a sample is 2 kg or more from zero, at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 5 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the gauge is saved and the PMIC enters ship mode; the button (SHPHLD) or USB power starts the device again from reset. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
+The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls and button gestures reset it. The measurement manager publishes a pull (`channels::pull`) when a sample is 2 kg or more from zero, at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 5 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the gauge is saved and the PMIC enters ship mode; the button (SHPHLD) or USB power starts the device again from reset. A completed long press (3 s) also powers off: it disconnects the client and enters ship mode on the disconnection, or at the next check if none comes, and nothing cancels it. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
 
 It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 

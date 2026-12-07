@@ -121,6 +121,8 @@ void on_message( const zbus_channel *chan )
         post( Event::of( Event::Type::pull ) );
     } else if( channels::battery.is( chan ) ) {
         post( Event::battery_reading( channels::battery.const_msg().percent ) );
+    } else if( channels::button.is( chan ) ) {
+        post( Event::button_gesture( channels::button.const_msg().gesture ) );
     }
 }
 
@@ -136,6 +138,7 @@ ZBUS_CHAN_ADD_OBS( ble_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( measurement_state_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( pull_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( battery_chan, power_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( button_chan, power_manager_listener, 0 );
 
 namespace
 {
@@ -163,8 +166,11 @@ fw::Result<> handle( const Event &event )
         activity().on_configuration();
         return {};
     case Event::Type::ble:
-        activity().on_client_connection( event.active );
-        return indicator().on_client_connection( event.active );
+    {
+        auto powered = activity().on_client_connection( event.active );
+        auto shown = indicator().on_client_connection( event.active );
+        return powered ? shown : powered;
+    }
     case Event::Type::measurement_state:
         activity().on_measurement();
         return {};
@@ -173,6 +179,8 @@ fw::Result<> handle( const Event &event )
         return {};
     case Event::Type::battery:
         return indicator().on_battery( event.percent );
+    case Event::Type::button:
+        return activity().on_button( event.gesture );
     }
     return {};
 }

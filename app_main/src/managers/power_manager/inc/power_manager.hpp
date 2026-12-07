@@ -9,10 +9,10 @@
  * sleeps. It is the only caller of pmic_svc.
  *
  * It also tracks inactivity (commands, configuration requests, connections,
- * a measurement starting or stopping and pulls during a measurement are
- * activity): after 5 minutes idle, or 10 with a client connected, it
- * disconnects the client and the PMIC enters ship mode, which the button or
- * USB ends.
+ * a measurement starting or stopping, pulls during a measurement and button
+ * gestures are activity): after 5 minutes idle, or 10 with a client
+ * connected, it disconnects the client and the PMIC enters ship mode, which
+ * the button or USB ends. A long press powers off the same way.
  *
  * And it drives the status LED, as Crimpdeq: blue without a client, green
  * with one, red blinking on a low battery.

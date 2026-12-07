@@ -4,11 +4,12 @@
  *
  * Counts idle time in steps of activity_check_interval: each check() without
  * activity adds one. Commands (except battery polls, as Crimpdeq), configuration
- * requests, connections, a measurement starting or stopping and pulls during a
- * measurement are activity: a measurement nobody pulls on idles like any
- * connection. After the idle timeout (longer while a client is connected), the
- * client is disconnected and, at the next check, the device powers off: the
- * PMIC's ship mode, left by the button or USB.
+ * requests, connections, a measurement starting or stopping, pulls during a
+ * measurement and button gestures are activity: a measurement nobody pulls on
+ * idles like any connection. After the idle timeout (longer while a client is
+ * connected), the client is disconnected and, at the next check, the device
+ * powers off: the PMIC's ship mode, left by the button or USB. A completed long
+ * press powers off as soon as the client has disconnected, and nothing cancels it.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,6 +18,7 @@
 
 #include "ble_svc.hpp"
 #include "gauge.hpp"
+#include "gesture.hpp"
 #include "pmic_svc.hpp"
 #include "progressor.hpp"
 
@@ -47,9 +49,13 @@ public:
 
     void on_command( progressor::Opcode opcode );
     void on_configuration();
-    void on_client_connection( bool connected );
+    /** @brief Fails only if powering off fails. */
+    [[nodiscard]] fw::Result<> on_client_connection( bool connected );
     void on_measurement();
     void on_pull();
+
+    /** @brief Any gesture is activity; a completed long press powers off. Fails only if powering off fails. */
+    [[nodiscard]] fw::Result<> on_button( gesture::Gesture gesture );
 
     /** @brief Every activity_check_interval: count idle time, and act on the timeout. Fails only if powering off fails. */
     [[nodiscard]] fw::Result<> check();
@@ -70,6 +76,7 @@ private:
     std::chrono::seconds idle_{ 0 };
     bool connected_{ false };
     bool disconnecting_{ false }; // idle: the client was asked to disconnect; power off at the next check
+    bool powering_off_{ false };  // long press: power off on the disconnection, or at the next check
 };
 
 } // namespace power_manager

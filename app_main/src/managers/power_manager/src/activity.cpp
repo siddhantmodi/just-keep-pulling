@@ -41,14 +41,20 @@ void Activity::on_configuration()
     reset();
 }
 
-void Activity::on_client_connection( bool connected )
+fw::Result<> Activity::on_client_connection( bool connected )
 {
     connected_ = connected;
-    // The disconnection we asked for: go on to sleep.
-    if( !connected && disconnecting_ ) {
-        return;
+    if( !connected && powering_off_ ) {
+        return power_off();
     }
+
+    // The disconnection we asked for: power off at the next check.
+    if( !connected && disconnecting_ ) {
+        return {};
+    }
+
     reset();
+    return {};
 }
 
 void Activity::on_measurement()
@@ -61,9 +67,24 @@ void Activity::on_pull()
     reset();
 }
 
+fw::Result<> Activity::on_button( gesture::Gesture gesture )
+{
+    reset();
+    if( gesture != gesture::Gesture::long_completed ) {
+        return {};
+    }
+
+    if( !connected_ || !client_.disconnect() ) {
+        return power_off();
+    }
+
+    powering_off_ = true;
+    return {};
+}
+
 fw::Result<> Activity::check()
 {
-    if( disconnecting_ ) {
+    if( powering_off_ || disconnecting_ ) {
         return power_off();
     }
 
@@ -76,19 +97,23 @@ fw::Result<> Activity::check()
     if( !connected_ ) {
         return power_off();
     }
+
     // As Crimpdeq: the client sees the link close rather than time out.
     if( auto ret = client_.disconnect(); !ret && ret.error() != std::errc::not_connected ) {
         LOG_WRN( "disconnect failed: %d", fw::err::to_zephyr( ret.error() ) );
     }
+
     disconnecting_ = true;
     return {};
 }
 
 fw::Result<> Activity::power_off()
 {
+    powering_off_ = false;
     if( auto saved = gauge_.save(); !saved ) {
         LOG_WRN( "fuel gauge state not saved: %d", fw::err::to_zephyr( saved.error() ) );
     }
+
     auto ret = pmic_.ship_mode();
     // Still running: ship mode failed, or this board stays powered (native_sim). Start counting again.
     reset();
