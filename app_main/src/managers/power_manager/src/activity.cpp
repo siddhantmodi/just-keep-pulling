@@ -67,10 +67,18 @@ void Activity::on_pull()
     reset();
 }
 
+void Activity::on_external_power( bool present )
+{
+    if( present != external_power_ ) {
+        external_power_ = present;
+        reset();
+    }
+}
+
 fw::Result<> Activity::on_button( gesture::Gesture gesture )
 {
     reset();
-    if( gesture != gesture::Gesture::long_completed ) {
+    if( gesture != gesture::Gesture::long_completed || external_power_ ) {
         return {};
     }
 
@@ -86,6 +94,10 @@ fw::Result<> Activity::check()
 {
     if( powering_off_ || disconnecting_ ) {
         return power_off();
+    }
+
+    if( external_power_ ) {
+        return {};
     }
 
     idle_ += activity_check_interval;

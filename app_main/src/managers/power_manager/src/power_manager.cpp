@@ -120,7 +120,8 @@ void on_message( const zbus_channel *chan )
     } else if( channels::pull.is( chan ) ) {
         post( Event::of( Event::Type::pull ) );
     } else if( channels::battery.is( chan ) ) {
-        post( Event::battery_reading( channels::battery.const_msg().percent ) );
+        auto const &battery = channels::battery.const_msg();
+        post( Event::battery_reading( { .percent = battery.percent, .external_power = battery.status.external_power } ) );
     } else if( channels::button.is( chan ) ) {
         post( Event::button_gesture( channels::button.const_msg().gesture ) );
     }
@@ -178,7 +179,8 @@ fw::Result<> handle( const Event &event )
         activity().on_pull();
         return {};
     case Event::Type::battery:
-        return indicator().on_battery( event.percent );
+        activity().on_external_power( event.reading.external_power );
+        return indicator().on_battery( event.reading.percent );
     case Event::Type::button:
         return activity().on_button( event.gesture );
     }

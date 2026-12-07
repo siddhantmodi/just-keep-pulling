@@ -29,15 +29,20 @@ struct Event {
         ble,               // a client connected or disconnected (active)
         measurement_state, // a measurement started or stopped (active)
         pull,              // someone pulled on the load cell while measuring
-        battery,           // a battery reading was published (percent)
+        battery,           // a battery reading was published (reading)
         button,            // a button gesture (gesture)
+    };
+
+    struct Reading {
+        std::uint8_t percent;
+        bool external_power;
     };
 
     Type type;
     union {
         progressor::Opcode opcode;
         bool active;
-        std::uint8_t percent;
+        Reading reading;
         gesture::Gesture gesture;
     };
 
@@ -56,11 +61,11 @@ struct Event {
         return event;
     }
 
-    [[nodiscard]] static constexpr Event battery_reading( std::uint8_t percent ) noexcept
+    [[nodiscard]] static constexpr Event battery_reading( Reading reading ) noexcept
     {
         Event event{};
         event.type = Type::battery;
-        event.percent = percent;
+        event.reading = reading;
         return event;
     }
 

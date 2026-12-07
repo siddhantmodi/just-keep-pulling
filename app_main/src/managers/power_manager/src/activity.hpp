@@ -10,6 +10,7 @@
  * connected), the client is disconnected and, at the next check, the device
  * powers off: the PMIC's ship mode, left by the button or USB. A completed long
  * press powers off as soon as the client has disconnected, and nothing cancels it.
+ * On USB power neither happens: the device is charging.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -54,6 +55,9 @@ public:
     void on_measurement();
     void on_pull();
 
+    /** @brief From each battery reading: unplugging is activity. */
+    void on_external_power( bool present );
+
     /** @brief Any gesture is activity; a completed long press powers off. Fails only if powering off fails. */
     [[nodiscard]] fw::Result<> on_button( gesture::Gesture gesture );
 
@@ -75,6 +79,7 @@ private:
     IdleTimeouts timeouts_;
     std::chrono::seconds idle_{ 0 };
     bool connected_{ false };
+    bool external_power_{ false };
     bool disconnecting_{ false }; // idle: the client was asked to disconnect; power off at the next check
     bool powering_off_{ false };  // long press: power off on the disconnection, or at the next check
 };

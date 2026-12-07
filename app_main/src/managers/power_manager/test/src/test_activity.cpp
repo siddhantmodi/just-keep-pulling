@@ -174,6 +174,59 @@ TEST_F( ActivityTest, ActivityDoesNotCancelALongPressPowerOff )
     EXPECT_TRUE( activity_.on_client_connection( false ) );
 }
 
+TEST_F( ActivityTest, DoesNotPowerOffOnUsb )
+{
+    activity_.on_external_power( true );
+    idle_for( 3600s ); // no ship mode: StrictMock
+
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
+    idle_for( 3600s ); // no disconnect either
+}
+
+TEST_F( ActivityTest, UnpluggingRestartsTheCount )
+{
+    activity_.on_external_power( true );
+    idle_for( 600s );
+    activity_.on_external_power( false );
+    EXPECT_EQ( activity_.idle(), 0s );
+
+    idle_for( 290s );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_TRUE( activity_.check() );
+}
+
+TEST_F( ActivityTest, ReadingsWithoutUsbDoNotKeepItAwake )
+{
+    for( auto elapsed = 0s; elapsed < 290s; elapsed += activity_check_interval ) {
+        activity_.on_external_power( false );
+        ASSERT_TRUE( activity_.check() );
+    }
+
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_TRUE( activity_.check() );
+}
+
+TEST_F( ActivityTest, PluggingInCancelsAnIdleDisconnect )
+{
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
+    idle_for( 590s );
+    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
+    ASSERT_TRUE( activity_.check() );
+    ASSERT_TRUE( activity_.on_client_connection( false ) ); // the disconnection asked for
+
+    activity_.on_external_power( true );
+    EXPECT_TRUE( activity_.check() ); // no ship mode: StrictMock
+}
+
+TEST_F( ActivityTest, ALongPressOnUsbDoesNothing )
+{
+    activity_.on_external_power( true );
+    EXPECT_TRUE( activity_.on_button( Gesture::long_completed ) );
+
+    ASSERT_TRUE( activity_.on_client_connection( true ) );
+    EXPECT_TRUE( activity_.on_button( Gesture::long_completed ) ); // no disconnect, no ship mode
+}
+
 TEST_F( ActivityTest, AFailedLongPressPowerOffStartsCountingAgain )
 {
     idle_for( 200s );
