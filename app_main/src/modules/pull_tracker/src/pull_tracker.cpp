@@ -14,10 +14,6 @@ namespace pull_tracker
 
 bool Tracker::on_sample( float kg, std::chrono::microseconds timestamp ) noexcept
 {
-    if( frozen_ ) {
-        return false;
-    }
-
     if( pulling_ ) {
         peak_ = std::max( peak_, kg );
         if( kg >= config_.end_kg ) {
@@ -54,11 +50,6 @@ void Tracker::on_tare() noexcept
     peak_ = 0.0F;
     below_end_since_.reset();
     ended_at_.reset();
-}
-
-void Tracker::set_frozen( bool frozen ) noexcept
-{
-    frozen_ = frozen;
 }
 
 float Tracker::peak() const noexcept

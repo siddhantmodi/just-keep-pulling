@@ -354,7 +354,7 @@ classDiagram
         class pull_tracker {
             <<module, pure>>
             Tracker(Config)
-            on_sample(kg, timestamp) bool, on_tare(), set_frozen(bool)
+            on_sample(kg, timestamp) bool, on_tare()
             peak() float, pulling() bool
         }
         class device_model {

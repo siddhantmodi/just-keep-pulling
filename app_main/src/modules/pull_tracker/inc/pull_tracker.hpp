@@ -37,15 +37,11 @@ public:
     /** @brief A successful tare: no pull, the peak is 0, no reset pending. */
     void on_tare() noexcept;
 
-    /** @brief While frozen (calibrating), samples are ignored. */
-    void set_frozen( bool frozen ) noexcept;
-
     [[nodiscard]] float peak() const noexcept;
     [[nodiscard]] bool pulling() const noexcept;
 
 private:
     Config config_;
-    bool frozen_{ false };
     bool pulling_{ false };
     float peak_{ 0.0F };
     std::optional<std::chrono::microseconds> below_end_since_; // during a pull

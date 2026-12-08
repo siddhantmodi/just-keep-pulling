@@ -171,31 +171,4 @@ TEST_F( PullTrackerTest, TareDropsAPendingReset )
     EXPECT_FLOAT_EQ( tracker_.peak(), 3.0F );
 }
 
-TEST_F( PullTrackerTest, FrozenIgnoresSamples )
-{
-    tracker_.set_frozen( true );
-    EXPECT_FALSE( tracker_.on_sample( 20.0F, 0ms ) );
-    EXPECT_FALSE( tracker_.pulling() );
-    EXPECT_FLOAT_EQ( tracker_.peak(), 0.0F );
-
-    // A calibration weight still hanging afterwards is just a pull, as on a weighing scale.
-    tracker_.set_frozen( false );
-    EXPECT_TRUE( tracker_.on_sample( 20.0F, 1s ) );
-}
-
-TEST_F( PullTrackerTest, FrozenHoldsAPendingReset )
-{
-    EXPECT_TRUE( tracker_.on_sample( 20.0F, 0ms ) );
-    EXPECT_FALSE( tracker_.on_sample( 0.0F, 100ms ) );
-    EXPECT_FALSE( tracker_.on_sample( 0.0F, 400ms ) ); // the pull ends
-
-    tracker_.set_frozen( true );
-    EXPECT_FALSE( tracker_.on_sample( 0.0F, 6s ) );
-    EXPECT_FLOAT_EQ( tracker_.peak(), 20.0F );
-
-    tracker_.set_frozen( false );
-    EXPECT_FALSE( tracker_.on_sample( 0.0F, 7s ) );
-    EXPECT_FLOAT_EQ( tracker_.peak(), 0.0F );
-}
-
 } // namespace
