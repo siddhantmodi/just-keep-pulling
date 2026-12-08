@@ -2,7 +2,7 @@
  * @file measurement_manager.cpp
  * @brief The measurement manager's plumbing: zbus listeners feeding its event
  *        queue, and the thread that hands events to measurement_manager::Measurement
- *        and, while measuring, samples between them.
+ *        and, while sampling, samples between them.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -11,6 +11,7 @@
 
 #include "ble_svc.hpp"
 #include "channels.hpp"
+#include "device_model.hpp"
 #include "identity_svc.hpp"
 #include "load_cell_svc.hpp"
 #include "measurement.hpp"
@@ -60,6 +61,8 @@ void on_message( const zbus_channel *chan )
         event = measurement_manager::Event::from( channels::ble.const_msg() );
     } else if( channels::config_command.is( chan ) ) {
         event = measurement_manager::Event::from( channels::config_command.const_msg() );
+    } else if( channels::device_action.is( chan ) && channels::device_action.const_msg().action == device_model::Action::tare ) {
+        event = measurement_manager::Event::tare_request();
     } else {
         return;
     }
@@ -70,18 +73,18 @@ void on_message( const zbus_channel *chan )
 }
 
 /**
- * @brief Events first, in order; while measuring, one sample between them.
+ * @brief Events first, in order; while sampling, one sample between them.
  *        sample() waits for the ADC, so a command waits at most one sample period.
  */
 void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
 {
     while( true ) {
-        auto event = events.get( measurement().measuring() ? K_NO_WAIT : K_FOREVER );
+        auto event = events.get( measurement().sampling() ? K_NO_WAIT : K_FOREVER );
         if( event ) {
             if( auto ret = measurement().handle( *event ); !ret ) {
                 LOG_ERR( "event %u failed: %d", static_cast<unsigned>( event->type ), fw::err::to_zephyr( ret.error() ) );
             }
-        } else if( measurement().measuring() ) {
+        } else if( measurement().sampling() ) {
             // Failures are logged by the manager, which stops measuring if they persist.
             std::ignore = measurement().sample();
         }
@@ -98,6 +101,7 @@ ZBUS_LISTENER_DEFINE( measurement_manager_listener, on_message );
 ZBUS_CHAN_ADD_OBS( progressor_command_chan, measurement_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( ble_chan, measurement_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( config_command_chan, measurement_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( device_action_chan, measurement_manager_listener, 0 );
 
 // Created suspended; start() runs it once main() has initialized the services.
 // NOLINTNEXTLINE(modernize-avoid-c-arrays): the Zephyr macro declares the thread's stack.
@@ -107,15 +111,11 @@ K_THREAD_DEFINE( measurement_manager_thread, CONFIG_APP_MEASUREMENT_MANAGER_STAC
 namespace measurement_manager
 {
 
-fw::Result<> start()
+void start()
 {
     // Builds the manager here, before its thread runs.
-    if( auto ret = measurement().start(); !ret ) {
-        return ret;
-    }
-
+    measurement().start();
     k_thread_start( measurement_manager_thread );
-    return {};
 }
 
 } // namespace measurement_manager

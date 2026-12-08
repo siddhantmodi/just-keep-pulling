@@ -30,9 +30,8 @@ inline constexpr const char *points_key = "load_cell/points";
 /** @brief Settings key of the configured sample rate. */
 inline constexpr const char *rate_key = "load_cell/rate";
 
-/** @brief The configured rate until changed, and the rate used to tare while not sampling (Crimpdeq's default). */
+/** @brief The configured rate until changed (Crimpdeq's default). */
 inline constexpr hal::SampleRate default_rate = hal::SampleRate::sps175;
-inline constexpr std::chrono::milliseconds tare_duration{ 200 };
 
 /** @brief Calibration points are averaged at a low rate, which has less noise per conversion. */
 inline constexpr hal::SampleRate calibration_rate = hal::SampleRate::sps90;
@@ -54,7 +53,7 @@ public:
     [[nodiscard]] fw::Result<ForceSample> read( std::chrono::microseconds timeout ) override;
     [[nodiscard]] fw::Result<> stop() override;
     [[nodiscard]] std::uint32_t lost_samples() const override;
-    [[nodiscard]] fw::Result<> tare() override;
+    void set_zero( std::int32_t raw ) override;
     [[nodiscard]] fw::Result<std::size_t> add_calibration_point( float kg ) override;
     [[nodiscard]] fw::Result<std::size_t> remove_calibration_point( std::size_t index ) override;
     [[nodiscard]] fw::Result<> reset_calibration() override;
@@ -70,7 +69,7 @@ private:
     void save_points() const;
 
     hal::ILoadCellAdc &adc_;
-    std::int32_t tare_{ 0 };
+    std::int32_t zero_{ 0 };
     float factor_{ calibration::default_factor };
     std::optional<hal::SampleRate> running_rate_; // empty: stopped
     std::atomic<hal::SampleRate> configured_rate_{ default_rate };

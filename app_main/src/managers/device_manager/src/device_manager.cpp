@@ -35,6 +35,7 @@ struct Event {
         gesture,     // a button gesture (gesture)
         usb,         // a battery reading (active: external power)
         calibrating, // the calibration state changed (active: measuring a point)
+        tare,        // a tare started (active) or ended
         deadline,    // the deadline timer
     };
 
@@ -96,6 +97,8 @@ void on_message( const zbus_channel *chan )
     } else if( channels::calibration_state.is( chan ) ) {
         auto const measuring = channels::calibration_state.const_msg().status == channels::CalibrationStatus::measuring;
         post( { .type = Event::Type::calibrating, .active = measuring } );
+    } else if( channels::tare_state.is( chan ) ) {
+        post( { .type = Event::Type::tare, .active = channels::tare_state.const_msg().status == channels::TareStatus::running } );
     }
 }
 
@@ -107,6 +110,7 @@ ZBUS_LISTENER_DEFINE( device_manager_listener, on_message );
 ZBUS_CHAN_ADD_OBS( button_chan, device_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( battery_chan, device_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( calibration_state_chan, device_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( tare_state_chan, device_manager_listener, 0 );
 
 namespace
 {
@@ -133,6 +137,13 @@ std::optional<Action> handle( const Event &event )
     case Event::Type::calibrating:
         model().on_calibrating( event.active );
         return std::nullopt;
+    case Event::Type::tare:
+        if( event.active ) {
+            model().on_tare_started();
+            return std::nullopt;
+        }
+
+        return model().on_tare_finished();
     case Event::Type::deadline:
         return model().on_deadline( now() );
     }

@@ -3,8 +3,8 @@
  * @brief measurement_manager::Measurement: the measurement manager's logic, with no thread of its own.
  *
  * The manager thread (measurement_manager.cpp) takes Events off its queue and
- * calls handle(); while measuring, it calls sample() between events. Tests
- * call both directly.
+ * calls handle(); while sampling (measuring or taring), it calls sample()
+ * between events. Tests call both directly.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,6 +17,7 @@
 #include "progressor.hpp"
 #include "pull_tracker.hpp"
 #include "sample_stats.hpp"
+#include "tare.hpp"
 
 #include <array>
 #include <chrono>
@@ -40,6 +41,11 @@ inline constexpr std::chrono::milliseconds max_batch_duration{ 50 };
 /** @brief The UI spec's pull: from above 2 kg until below 1 kg for 300 ms; the peak resets 5 s after it. */
 inline constexpr pull_tracker::Config pull_config{
     .start_kg = 2.0F, .end_kg = 1.0F, .end_hold = std::chrono::milliseconds{ 300 }, .peak_hold = std::chrono::seconds{ 5 } };
+/** @brief The most a reading varies and still holds steady for a tare: tune on hardware, above the load cell's noise. */
+inline constexpr float tare_steady_kg = 0.020F;
+/** @brief The UI spec's tare: a reading steady for 200 ms, within 2 s. */
+inline constexpr tare::Config tare_config{
+    .steady_kg = tare_steady_kg, .steady_for = std::chrono::milliseconds{ 200 }, .timeout = std::chrono::seconds{ 2 } };
 /** @brief The display's reading is the mean over this long, so its last digit doesn't flicker (UI spec). */
 inline constexpr std::chrono::milliseconds display_interval{ 100 };
 /** @brief A pull is reported at most this often: the power manager only checks for activity every 10 s. */
@@ -63,6 +69,7 @@ struct Event {
         command,
         ble,
         config_command,
+        tare_request, // from the device: the button, boot or unplugging
     };
 
     Type type;
@@ -95,6 +102,13 @@ struct Event {
         event.config_command = command;
         return event;
     }
+
+    [[nodiscard]] static Event tare_request() noexcept
+    {
+        Event event{};
+        event.type = Type::tare_request;
+        return event;
+    }
 };
 
 static_assert( std::is_trivially_copyable_v<Event>, "events are copied through a k_msgq" );
@@ -109,26 +123,30 @@ public:
     {
     }
 
-    /**
-     * @brief Zero the scale, as Crimpdeq does at boot, so readings start near 0 kg
-     *        before the client tares, and publish the calibration state.
-     */
-    [[nodiscard]] fw::Result<> start();
+    /** @brief Publish the calibration state. The device asks for the boot tare once the load cell settles. */
+    void start();
 
     [[nodiscard]] fw::Result<> handle( const Event &event );
 
     [[nodiscard]] bool measuring() const noexcept
     {
+        return measuring_;
+    }
+
+    /** @brief The load cell is sampling: for a measurement, a tare or both. */
+    [[nodiscard]] bool sampling() const noexcept
+    {
         return rate_.has_value();
     }
 
     /**
-     * @brief While measuring, wait for the next sample and add it to the batch,
-     *        sending the batch once full. Fails with operation_not_permitted when
-     *        not measuring, and with the load cell's error when a read fails.
+     * @brief While sampling, wait for the next sample, track it for the display
+     *        and any tare, and while measuring add it to the batch, sending the
+     *        batch once full. Fails with operation_not_permitted when not
+     *        sampling, and with the load cell's error when a read fails.
      *
-     * Timestamps count microseconds from one sample period before the first
-     * sample, as if sampling had started at 0.
+     * Timestamps count microseconds from one sample period before the
+     * measurement's first sample, as if sampling had started at 0.
      */
     [[nodiscard]] fw::Result<> sample();
 
@@ -153,8 +171,20 @@ private:
     fw::Result<> set_sample_rate( std::uint16_t samples_per_second );
     void publish_calibration( channels::CalibrationStatus status ) const;
     fw::Result<> start_measurement();
-    /** @brief Stop sampling; send the pending samples first if @p send_pending. */
+    /** @brief Stop measuring; send the pending samples first if @p send_pending. */
     fw::Result<> stop_measurement( bool send_pending );
+    /** @brief Start the load cell at @p rate. */
+    fw::Result<> start_load_cell( hal::SampleRate rate );
+    /** @brief Stop the load cell once neither a measurement nor a tare needs it. */
+    fw::Result<> idle_load_cell();
+    /** @brief Add the sample, taken at @p rate, to the batch, sending it once full. */
+    void stream( const load_cell_svc::ForceSample &sample, hal::SampleRate rate );
+    /** @brief Look for a steady reading to zero at, sampling until one comes; a tare during a tare is ignored. */
+    fw::Result<> start_tare();
+    /** @brief Zero at the result if it was steady, publish how the tare went, and idle the load cell. */
+    void finish_tare( const tare::Result &result );
+    void cancel_tare();
+    void publish_tare( channels::TareStatus status ) const;
     /**
      * @brief Send the pending samples, if any. A packet the link has no room for is
      *        dropped and counted; nobody listening is not an error; anything else is logged.
@@ -180,10 +210,12 @@ private:
     load_cell_svc::ILoadCell &load_cell_;
     ble_svc::IClient &client_;
     progressor::ProgressorId id_;
-    std::optional<hal::SampleRate> rate_; // empty: not measuring
+    std::optional<hal::SampleRate> rate_; // the load cell's; empty: stopped
+    bool measuring_{ false };
     std::optional<std::uint64_t> origin_us_;
     std::optional<std::uint64_t> last_pull_us_;
     pull_tracker::Tracker tracker_{ pull_config };
+    tare::Search tare_{ tare_config };
     float display_sum_kg_{ 0.0F };
     unsigned display_count_{ 0 };
     std::optional<std::uint64_t> display_since_us_;

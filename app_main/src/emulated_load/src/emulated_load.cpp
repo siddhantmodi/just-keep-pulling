@@ -29,7 +29,7 @@ namespace
 constexpr auto codes_per_kg = static_cast<std::int32_t>( 1000.0F / calibration::default_factor );
 constexpr std::int32_t peak = CONFIG_APP_EMULATED_LOAD_PEAK_KG * codes_per_kg;
 constexpr std::int64_t ramp_ms = 300;
-constexpr std::uint32_t noise_codes = 200; // about 20 g
+constexpr std::uint32_t noise_codes = 50; // about 5 g, so a still load is steady enough to tare
 
 constexpr gpio_dt_spec button = GPIO_DT_SPEC_GET( DT_ALIAS( sw0 ), gpios );
 

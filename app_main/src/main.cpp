@@ -121,9 +121,7 @@ int main()
     // and calibration requests go unanswered. Before Bluetooth, so the manager
     // observes the first command.
     if( load_cell_ready ) {
-        if( auto ret = measurement_manager::start(); !ret ) {
-            LOG_ERR( "measurement manager start failed: %d", fw::err::to_zephyr( ret.error() ) );
-        }
+        measurement_manager::start();
     }
 
     if( auto ret = ble_svc::init(); !ret ) {

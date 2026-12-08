@@ -61,12 +61,8 @@ public:
     /** @brief Samples lost since the last start because reads fell behind. */
     [[nodiscard]] virtual std::uint32_t lost_samples() const = 0;
 
-    /**
-     * @brief Zero the scale: the average reading over 200 ms becomes the
-     *        no-load offset. Samples at the running rate, or briefly at the
-     *        configured rate when stopped: the zero differs slightly between rates.
-     */
-    [[nodiscard]] virtual fw::Result<> tare() = 0;
+    /** @brief Zero the scale: readings from now on are relative to the ADC code @p raw. */
+    virtual void set_zero( std::int32_t raw ) = 0;
 
     /**
      * @brief Measure a calibration point under @p kg (average over 1.25 s at

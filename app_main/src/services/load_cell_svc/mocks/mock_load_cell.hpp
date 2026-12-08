@@ -29,7 +29,7 @@ public:
     MOCK_METHOD( fw::Result<ForceSample>, read, ( std::chrono::microseconds timeout ), ( override ) );
     MOCK_METHOD( fw::Result<>, stop, (), ( override ) );
     MOCK_METHOD( std::uint32_t, lost_samples, (), ( const, override ) );
-    MOCK_METHOD( fw::Result<>, tare, (), ( override ) );
+    MOCK_METHOD( void, set_zero, ( std::int32_t raw ), ( override ) );
     MOCK_METHOD( fw::Result<std::size_t>, add_calibration_point, ( float kg ), ( override ) );
     MOCK_METHOD( fw::Result<std::size_t>, remove_calibration_point, ( std::size_t index ), ( override ) );
     MOCK_METHOD( fw::Result<>, reset_calibration, (), ( override ) );

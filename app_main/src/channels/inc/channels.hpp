@@ -68,6 +68,17 @@ struct CalibrationState {
     float factor_g_per_code; // grams per ADC code
 };
 
+/** @brief How a tare is going: from the button, the app, boot or unplugging. */
+enum class TareStatus : std::uint8_t {
+    running,
+    tared,
+    failed, // no steady reading in time, a calibration point, or the load cell failed
+};
+
+struct TareState {
+    TareStatus status;
+};
+
 /** @brief A button gesture, published by button_svc. */
 struct Button {
     gesture::Gesture gesture;
@@ -97,7 +108,7 @@ struct DeviceAction {
 } // namespace channels
 
 ZBUS_CHAN_DECLARE( progressor_command_chan, ble_chan, measurement_state_chan, battery_chan, config_command_chan, calibration_state_chan, pull_chan,
-                   button_chan, device_mode_chan, device_action_chan, force_chan );
+                   button_chan, device_mode_chan, device_action_chan, force_chan, tare_state_chan );
 
 namespace channels
 {
@@ -120,6 +131,8 @@ inline constexpr fw::ChannelRef<Battery> battery{ battery_chan };
 inline constexpr fw::ChannelRef<ConfigCommand> config_command{ config_command_chan };
 /** @brief Published by the measurement manager at start and after each calibration request. */
 inline constexpr fw::ChannelRef<CalibrationState> calibration_state{ calibration_state_chan };
+/** @brief Published by the measurement manager as a tare starts and ends. */
+inline constexpr fw::ChannelRef<TareState> tare_state{ tare_state_chan };
 /** @brief Published by the measurement manager while the load shows a pull, at most every few seconds: activity for the power manager. */
 inline constexpr fw::ChannelRef<Pull> pull{ pull_chan };
 /** @brief Each button gesture as it happens. */

@@ -94,7 +94,7 @@ fw::Result<ForceSample> LoadCell::read( std::chrono::microseconds timeout )
         return std::unexpected( sample.error() );
     }
 
-    return ForceSample{ .kg = calibration::to_kg( sample->raw, tare_, factor_ ), .timestamp_us = sample->timestamp_us, .raw = sample->raw };
+    return ForceSample{ .kg = calibration::to_kg( sample->raw, zero_, factor_ ), .timestamp_us = sample->timestamp_us, .raw = sample->raw };
 }
 
 fw::Result<> LoadCell::stop()
@@ -150,17 +150,10 @@ fw::Result<double> LoadCell::average_raw( hal::SampleRate rate, std::chrono::mil
     return static_cast<double>( sum ) / static_cast<double>( count );
 }
 
-fw::Result<> LoadCell::tare()
+void LoadCell::set_zero( std::int32_t raw )
 {
-    auto average = average_raw( running_rate_.value_or( configured_rate_.load() ), tare_duration );
-    if( !average ) {
-        LOG_ERR( "tare failed: %d", fw::err::to_zephyr( average.error() ) );
-        return std::unexpected( average.error() );
-    }
-
-    tare_ = static_cast<std::int32_t>( std::lround( *average ) );
-    LOG_INF( "tared at %d", tare_ );
-    return {};
+    zero_ = raw;
+    LOG_INF( "zeroed at %d", zero_ );
 }
 
 fw::Result<std::size_t> LoadCell::add_calibration_point( float kg )

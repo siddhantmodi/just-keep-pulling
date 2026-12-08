@@ -26,9 +26,10 @@ classDiagram
     namespace measurement_manager {
         class Measurement {
             <<manager thread>>
-            +start() Result
+            +start()
             +handle(Event) Result
             +measuring() bool
+            +sampling() bool
             +sample() Result
             +dropped_batches() uint32
         }
@@ -37,6 +38,7 @@ classDiagram
             command: progressor::Command
             ble: BleState
             config_command: ConfigCommand
+            tare_request: from the device
         }
         class SampleStats {
             <<logged when a measurement stops>>
@@ -179,7 +181,7 @@ classDiagram
             +read(timeout) Result~ForceSample~
             +stop() Result
             +lost_samples() uint32
-            +tare() Result
+            +set_zero(raw)
             +add_calibration_point(kg) Result~size_t~
             +remove_calibration_point(index) Result~size_t~
             +reset_calibration() Result
@@ -187,7 +189,7 @@ classDiagram
             +calibration_factor() float
         }
         class LoadCell {
-            -int32 tare_
+            -int32 zero_
             -float factor_
             -optional~SampleRate~ running_rate_
             -atomic~SampleRate~ configured_rate_
@@ -301,6 +303,10 @@ classDiagram
         class force {
             <<zbus>>
             float kg, peak_kg
+        }
+        class tare_state {
+            <<zbus>>
+            running, tared, failed
         }
         class button {
             <<zbus>>
@@ -547,6 +553,10 @@ classDiagram
     Measurement ..> pull_tracker : every sample
     Measurement ..> pull : publishes while pulling, at most every 10 s
     Measurement ..> force : publishes, every 100 ms
+    Measurement ..> tare : every sample during a tare
+    Measurement ..> tare_state : publishes
+    device_action ..> Event : tare, listener, queue
+    tare_state ..> device_manager_thread : listener, queue
     pull ..> Activity : listener, queue
     button ..> Activity : listener, queue
     button ..> device_manager_thread : listener, queue
@@ -604,13 +614,15 @@ classDiagram
     ui_model ..> device_model : follows
 ```
 
-The measurement manager's thread takes `Event`s off its queue (fed by a zbus listener on its three channels) and, while measuring, calls `sample()` between them: each `ForceSample` becomes a `progressor::Sample` with its time since the measurement started, and batches of up to 50 ms (at most what one notification carries) go out through `ble_svc::client()`. It also applies configuration requests from the JustKeepPulling service (`channels::config_command`: a calibration point, a calibration reset, the sample rate) and publishes how calibration went on `channels::calibration_state`, which the service reads and notifies. The same calibration, sample rate and battery state are also on the Progressor control point, as the Crimpdeq commands its app uses (0x69, 0x72, 0x74-0x78): those answer with the calibration (the factor, then each point), and with the rate or battery state. Replies to commands wait up to 1 s for room in the notification queue, since a calibration is up to 21 notifications; streamed samples are dropped instead. The power manager does not count the status polls (0x6F, 0x76, 0x77) as activity. It is the only caller of `ILoadCell`'s single-threaded operations; the JustKeepPulling service and the debug shell only read the thread-safe sample rate. For bring-up, the debug shell publishes the same tare, start, stop and calibration commands a client would, and each measurement's `SampleStats` (the rate it really ran at, gaps, lost samples, the spread of the raw codes) are logged when it stops.
+The measurement manager's thread takes `Event`s off its queue (fed by a zbus listener on its four channels) and, while sampling, calls `sample()` between them. While measuring, each `ForceSample` becomes a `progressor::Sample` with its time since the measurement started, and batches of up to 50 ms (at most what one notification carries) go out through `ble_svc::client()`. It also applies configuration requests from the JustKeepPulling service (`channels::config_command`: a calibration point, a calibration reset, the sample rate) and publishes how calibration went on `channels::calibration_state`, which the service reads and notifies. The same calibration, sample rate and battery state are also on the Progressor control point, as the Crimpdeq commands its app uses (0x69, 0x72, 0x74-0x78): those answer with the calibration (the factor, then each point), and with the rate or battery state. Replies to commands wait up to 1 s for room in the notification queue, since a calibration is up to 21 notifications; streamed samples are dropped instead. The power manager does not count the status polls (0x6F, 0x76, 0x77) as activity. It is the only caller of `ILoadCell`'s single-threaded operations; the JustKeepPulling service and the debug shell only read the thread-safe sample rate. For bring-up, the debug shell publishes the same tare, start, stop and calibration commands a client would, and each measurement's `SampleStats` (the rate it really ran at, gaps, lost samples, the spread of the raw codes) are logged when it stops.
+
+It runs every tare: the client's tare command, and the device's `tare` action (a single press, the boot tare, unplugging USB). A tare samples at the configured rate if nothing else is sampling, and feeds every sample to a `tare::Search` until the reading holds within 20 g (`tare_steady_kg`, to tune on hardware) for 200 ms, then zeroes the load cell at the mean code (`ILoadCell::set_zero`). Readings keep flowing against the old zero meanwhile. With no steady reading within 2 s, the zero and the peak are unchanged. It publishes `channels::tare_state`: `running`, then `tared` or `failed`; a tare during a tare is ignored, a calibration point cancels one (`failed`), and a client disconnecting doesn't. The client isn't told: it sees the readings drop to zero.
 
 The power manager's thread reads the battery every 5 s (its timer posts an `Event`), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes and before ship mode, and resumed at boot, so a reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and, 0.5 s later, the PMIC enters ship mode. It is the only caller of `IPmic`.
 
 The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls and button gestures reset it. The measurement manager publishes a pull (`channels::pull`) while its `pull_tracker` sees one (from above 2 kg until below 1 kg for 300 ms), at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 5 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the gauge is saved and the PMIC enters ship mode; the button (SHPHLD) or USB power starts the device again from reset. The device manager's `power_off` (a long press, 3 s) also powers off: it disconnects the client and enters ship mode on the disconnection, or at the next check if none comes, and nothing cancels it. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
 
-The device manager's thread runs `device_model::Device`: the device's mode and what the button's gestures do, with or without a display. A zbus listener copies button gestures, USB from the battery readings and whether a calibration point is being measured into its queue, and a timer fires at the model's deadline. It publishes the mode on `channels::device_mode` when it changes, and each action on `channels::device_action`: the power manager acts on `power_off`; `tare` and `toggle_unit` have no taker yet. It boots for 1.2 s while the load cell settles, then asks for the boot tare, or charges if USB is connected; `start()` reads the battery channel the power manager has just filled, so it knows. Gestures do nothing while booting, charging, updating, calibrating or powering off, and double and long presses wait for a running tare.
+The device manager's thread runs `device_model::Device`: the device's mode and what the button's gestures do, with or without a display. A zbus listener copies button gestures, USB from the battery readings, whether a calibration point is being measured and whether a tare is running into its queue, and a timer fires at the model's deadline. It publishes the mode on `channels::device_mode` when it changes, and each action on `channels::device_action`: the measurement manager runs `tare`, and the power manager acts on `power_off`; `toggle_unit` has no taker yet. It boots for 1.2 s while the load cell settles, then asks for the boot tare, or charges if USB is connected; `start()` reads the battery channel the power manager has just filled, so it knows. Gestures do nothing while booting, charging, updating, calibrating or powering off, and double and long presses wait for a running tare.
 
 It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 

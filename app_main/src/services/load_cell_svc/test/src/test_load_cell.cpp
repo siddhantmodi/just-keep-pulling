@@ -102,12 +102,12 @@ TEST_F( LoadCellTest, InitFailsWhenAdcNotReady )
     EXPECT_EQ( load_cell_.init().error(), std::errc::no_such_device );
 }
 
-TEST_F( LoadCellTest, ReadAppliesTareAndFactorAndKeepsTimestampAndCode )
+TEST_F( LoadCellTest, ReadAppliesTheZeroAndFactorAndKeepsTimestampAndCode )
 {
     ASSERT_TRUE( load_cell_.init() );
     ASSERT_TRUE( load_cell_.start( SampleRate::sps175 ) );
     set_load( 0.0 );
-    ASSERT_TRUE( load_cell_.tare() );
+    load_cell_.set_zero( raw_ );
     set_load( 20.0 );
 
     auto sample = load_cell_.read( std::chrono::milliseconds{ 10 } );
@@ -116,29 +116,6 @@ TEST_F( LoadCellTest, ReadAppliesTareAndFactorAndKeepsTimestampAndCode )
     EXPECT_NEAR( sample->kg, 20.0F, 0.001F );
     EXPECT_EQ( sample->timestamp_us, timestamp_us_ );
     EXPECT_EQ( sample->raw, raw_ );
-}
-
-TEST_F( LoadCellTest, TareWhileStoppedSamplesBrieflyAtTheConfiguredRate )
-{
-    ASSERT_TRUE( load_cell_.init() );
-    ASSERT_TRUE( load_cell_.set_sample_rate( SampleRate::sps1000 ) );
-    InSequence sequence;
-    EXPECT_CALL( adc_, start( SampleRate::sps1000 ) );
-    EXPECT_CALL( adc_, read( _ ) ).Times( 200 ); // 1000 SPS x 200 ms
-    EXPECT_CALL( adc_, stop() );
-
-    ASSERT_TRUE( load_cell_.tare() );
-}
-
-TEST_F( LoadCellTest, TareWhileSamplingKeepsTheRunningRate )
-{
-    ASSERT_TRUE( load_cell_.init() );
-    ASSERT_TRUE( load_cell_.start( SampleRate::sps1000 ) );
-    EXPECT_CALL( adc_, start( _ ) ).Times( 0 );
-    EXPECT_CALL( adc_, stop() ).Times( 0 );
-    EXPECT_CALL( adc_, read( _ ) ).Times( 200 ); // 1000 SPS x 200 ms
-
-    ASSERT_TRUE( load_cell_.tare() );
 }
 
 TEST_F( LoadCellTest, CalibrationSamplesAt90SpsThenRestoresTheRunningRate )
@@ -363,7 +340,7 @@ TEST_F( LoadCellTest, AveragingFailureRestoresStoppedState )
     EXPECT_CALL( adc_, read( _ ) ).WillOnce( Return( fw::Result<LoadCellSample>{ std::unexpected( std::errc::io_error ) } ) );
     EXPECT_CALL( adc_, stop() );
 
-    EXPECT_EQ( load_cell_.tare().error(), std::errc::io_error );
+    EXPECT_EQ( load_cell_.add_calibration_point( 1.0F ).error(), std::errc::io_error );
 }
 
 TEST_F( LoadCellTest, ReadPassesAdcErrorsThrough )

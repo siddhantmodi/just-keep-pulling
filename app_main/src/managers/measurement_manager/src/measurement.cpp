@@ -40,15 +40,9 @@ bool no_listener( std::errc error )
 
 } // namespace
 
-fw::Result<> Measurement::start()
+void Measurement::start()
 {
-    // Readings are still usable untared, so a failure (logged by the load cell) is not fatal.
-    if( auto ret = load_cell_.tare(); !ret ) {
-        LOG_WRN( "starting untared" );
-    }
-
     publish_calibration( channels::CalibrationStatus::ok );
-    return {};
 }
 
 fw::Result<> Measurement::handle( const Event &event )
@@ -60,6 +54,8 @@ fw::Result<> Measurement::handle( const Event &event )
         return on_ble( event.ble );
     case Event::Type::config_command:
         return on_config_command( event.config_command );
+    case Event::Type::tare_request:
+        return start_tare();
     }
 
     return std::unexpected( std::errc::invalid_argument );
@@ -71,17 +67,7 @@ fw::Result<> Measurement::on_command( const progressor::Command &command )
 
     switch( command.opcode ) {
     case Opcode::tare:
-    {
-        // The pending samples were measured with the old tare.
-        send_batch();
-        auto ret = load_cell_.tare();
-        if( ret ) {
-            tracker_.on_tare();
-            publish_force( 0.0F );
-        }
-
-        return ret;
-    }
+        return start_tare();
     case Opcode::start_measurement:
         return start_measurement();
     case Opcode::stop_measurement:
@@ -177,6 +163,8 @@ fw::Result<> Measurement::on_config_command( const channels::ConfigCommand &comm
 
 fw::Result<> Measurement::add_calibration_point( float kg )
 {
+    cancel_tare();
+
     // Tell the client it takes a while, and send the pending samples: the
     // measurement pauses while the point is averaged.
     publish_calibration( channels::CalibrationStatus::measuring );
@@ -294,16 +282,16 @@ fw::Result<> Measurement::start_measurement()
     }
 
     hal::SampleRate const rate = load_cell_.sample_rate();
-    if( auto ret = load_cell_.start( rate ); !ret ) {
-        LOG_ERR( "load cell start failed: %d", fw::err::to_zephyr( ret.error() ) );
-        return ret;
+    if( rate_ != rate ) {
+        if( auto ret = start_load_cell( rate ); !ret ) {
+            return ret;
+        }
     }
 
-    rate_ = rate;
+    measuring_ = true;
     origin_us_.reset();
     last_pull_us_.reset();
     batch_size_ = 0;
-    read_failures_ = 0;
     stats_ = {};
     publish_state();
     LOG_INF( "measuring at %u SPS, %u samples per notification", hal::samples_per_second( rate ), static_cast<unsigned>( batch_capacity() ) );
@@ -326,10 +314,10 @@ fw::Result<> Measurement::stop_measurement( bool send_pending )
     }
 
     batch_size_ = 0;
-    rate_.reset();
+    measuring_ = false;
     publish_state();
 
-    auto stopped = load_cell_.stop();
+    auto stopped = idle_load_cell();
     log_stats();
     if( auto ret = client_.set_streaming( false ); !ret && !no_listener( ret.error() ) ) {
         LOG_WRN( "idle connection parameters not requested: %d", fw::err::to_zephyr( ret.error() ) );
@@ -338,17 +326,41 @@ fw::Result<> Measurement::stop_measurement( bool send_pending )
     return stopped;
 }
 
+fw::Result<> Measurement::start_load_cell( hal::SampleRate rate )
+{
+    if( auto ret = load_cell_.start( rate ); !ret ) {
+        LOG_ERR( "load cell start failed: %d", fw::err::to_zephyr( ret.error() ) );
+        return ret;
+    }
+
+    rate_ = rate;
+    read_failures_ = 0;
+    return {};
+}
+
+fw::Result<> Measurement::idle_load_cell()
+{
+    if( !rate_ || measuring_ || tare_.searching() ) {
+        return {};
+    }
+
+    rate_.reset();
+    return load_cell_.stop();
+}
+
 fw::Result<> Measurement::sample()
 {
     if( !rate_ ) {
         return std::unexpected( std::errc::operation_not_permitted );
     }
 
-    auto sample = load_cell_.read( hal::read_timeout( *rate_ ) );
+    hal::SampleRate const rate = *rate_;
+    auto sample = load_cell_.read( hal::read_timeout( rate ) );
     if( !sample ) {
         LOG_ERR( "load cell read failed: %d", fw::err::to_zephyr( sample.error() ) );
         if( ++read_failures_ >= max_read_failures ) {
-            LOG_ERR( "load cell not responding, measurement stopped" );
+            LOG_ERR( "load cell not responding, sampling stopped" );
+            cancel_tare();
             if( auto stopped = stop_measurement( true ); !stopped ) {
                 LOG_ERR( "load cell stop failed: %d", fw::err::to_zephyr( stopped.error() ) );
             }
@@ -358,10 +370,23 @@ fw::Result<> Measurement::sample()
     }
 
     read_failures_ = 0;
-    stats_.add( *sample );
+    if( measuring_ ) {
+        stream( *sample, rate );
+    }
 
+    track( *sample );
+    if( auto const result = tare_.on_sample( sample->kg, sample->raw, std::chrono::microseconds{ sample->timestamp_us } ) ) {
+        finish_tare( *result );
+    }
+
+    return {};
+}
+
+void Measurement::stream( const load_cell_svc::ForceSample &sample, hal::SampleRate rate )
+{
+    stats_.add( sample );
     if( !origin_us_ ) {
-        origin_us_ = sample->timestamp_us - period_us( *rate_ );
+        origin_us_ = sample.timestamp_us - period_us( rate );
     }
 
     if( batch_size_ == 0 ) {
@@ -370,13 +395,66 @@ fw::Result<> Measurement::sample()
     }
 
     // The protocol's timestamps are 32-bit: they wrap after 71 minutes, as on a Progressor.
-    batch_[batch_size_++] = { .kg = sample->kg, .timestamp_us = static_cast<std::uint32_t>( sample->timestamp_us - *origin_us_ ) };
+    batch_[batch_size_++] = { .kg = sample.kg, .timestamp_us = static_cast<std::uint32_t>( sample.timestamp_us - *origin_us_ ) };
     if( batch_size_ >= batch_capacity_ ) {
         send_batch();
     }
+}
 
-    track( *sample );
-    return {};
+fw::Result<> Measurement::start_tare()
+{
+    if( tare_.searching() ) {
+        return {};
+    }
+
+    tare_.start();
+    publish_tare( channels::TareStatus::running );
+    if( rate_ ) {
+        return {};
+    }
+
+    auto started = start_load_cell( load_cell_.sample_rate() );
+    if( !started ) {
+        cancel_tare();
+    }
+
+    return started;
+}
+
+void Measurement::finish_tare( const tare::Result &result )
+{
+    if( result.steady ) {
+        load_cell_.set_zero( result.zero );
+        tracker_.on_tare();
+    } else {
+        LOG_INF( "not tared" );
+    }
+
+    publish_tare( result.steady ? channels::TareStatus::tared : channels::TareStatus::failed );
+    if( result.steady ) {
+        publish_force( 0.0F );
+    }
+
+    if( auto stopped = idle_load_cell(); !stopped ) {
+        LOG_ERR( "load cell stop failed: %d", fw::err::to_zephyr( stopped.error() ) );
+    }
+}
+
+void Measurement::cancel_tare()
+{
+    if( !tare_.searching() ) {
+        return;
+    }
+
+    tare_.cancel();
+    finish_tare( { .steady = false, .zero = 0 } );
+}
+
+void Measurement::publish_tare( channels::TareStatus status ) const
+{
+    if( auto ret = channels::tare_state.publish( { .status = status }, channels::lock_timeout ); !ret ) {
+        LOG_ERR( "tare state publish failed: %d", fw::err::to_zephyr( ret.error() ) );
+    }
 }
 
 void Measurement::send_batch()
