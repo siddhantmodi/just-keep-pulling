@@ -11,19 +11,26 @@ target_compile_options(app PRIVATE -Werror)
 set(modules ${CMAKE_CURRENT_SOURCE_DIR}/../../../modules)
 target_include_directories(app PRIVATE
     ../src
+    ${modules}/device_model/inc
+    ${modules}/gesture/inc
     ${modules}/number_format/inc
     ${modules}/ui_model/inc
 )
 
 target_sources(app PRIVATE
+    ../src/charging_screen.cpp
     ../src/live_screen.cpp
     ../src/screens.cpp
     ../src/status_bar.cpp
+    ../src/ui.cpp
     ../src/widgets.cpp
     ${modules}/number_format/src/number_format.cpp
+    ${modules}/ui_model/src/ui_band.cpp
+    ${modules}/ui_model/src/ui_flow.cpp
     ${modules}/ui_model/src/ui_status.cpp
     src/screenshot.cpp
     src/test_screens.cpp
+    src/test_ui.cpp
 )
 
 set(actual_dir ${CMAKE_BINARY_DIR}/screens)

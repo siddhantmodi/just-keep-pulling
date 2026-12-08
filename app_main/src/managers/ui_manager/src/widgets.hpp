@@ -40,6 +40,9 @@ void set_text( lv_obj_t *label, std::string_view text );
 /** @brief Create a filled rectangle. */
 lv_obj_t *rect( lv_obj_t *parent, lv_color_t colour, std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height );
 
+/** @brief A 1 px white rule across the panel, as under the status bar. */
+lv_obj_t *rule( lv_obj_t *parent, std::int32_t y );
+
 lv_obj_t *image( lv_obj_t *parent, lv_image_dsc_t const &icon, std::int32_t x, std::int32_t y );
 
 void set_visible( lv_obj_t *obj, bool visible );

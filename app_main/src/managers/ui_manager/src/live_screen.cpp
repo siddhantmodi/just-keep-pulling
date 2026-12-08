@@ -21,11 +21,46 @@ namespace
 {
 
 constexpr std::int32_t band_bar_width = JKP_TARE_BAR_X1 - JKP_TARE_BAR_X0 + 1;
+constexpr std::uint32_t band_slide_ms = 200;
+
+std::int32_t bar_width( float fraction )
+{
+    return static_cast<std::int32_t>( std::lround( band_bar_width * std::clamp( fraction, 0.0F, 1.0F ) ) );
+}
+
+void set_y( void *obj, std::int32_t y )
+{
+    lv_obj_set_y( static_cast<lv_obj_t *>( obj ), y );
+}
+
+void set_bar_width( void *obj, std::int32_t width )
+{
+    lv_obj_set_width( static_cast<lv_obj_t *>( obj ), width );
+    set_visible( static_cast<lv_obj_t *>( obj ), width > 0 );
+}
+
+void hide_band_obj( lv_anim_t *anim )
+{
+    set_visible( static_cast<lv_obj_t *>( anim->var ), false );
+}
+
+void slide( lv_obj_t *band, std::int32_t to, lv_anim_path_cb_t path, lv_anim_completed_cb_t completed )
+{
+    lv_anim_t anim;
+    lv_anim_init( &anim );
+    lv_anim_set_var( &anim, band );
+    lv_anim_set_exec_cb( &anim, set_y );
+    lv_anim_set_values( &anim, lv_obj_get_y( band ), to );
+    lv_anim_set_duration( &anim, band_slide_ms );
+    lv_anim_set_path_cb( &anim, path );
+    lv_anim_set_completed_cb( &anim, completed );
+    lv_anim_start( &anim );
+}
 
 /** @return The peak's value label, after its rule and its "peak" label. */
 lv_obj_t *peak_row( lv_obj_t *screen )
 {
-    rect( screen, lv_color_white(), JKP_RULE_X0, JKP_RULE2_Y, JKP_RULE_X1 - JKP_RULE_X0 + 1, 1 );
+    rule( screen, JKP_RULE2_Y );
     lv_label_set_text( text( screen, jkp_font_text_16, Align::left, JKP_PEAK_LABEL_X, JKP_PEAK_BASELINE ), "peak" );
     return text( screen, jkp_font_text_16, Align::right, JKP_PEAK_VALUE_RIGHT, JKP_PEAK_BASELINE );
 }
@@ -91,21 +126,54 @@ void LiveScreen::set_peak( float kg )
 
 void LiveScreen::show_band( ui_model::BandText text )
 {
-    lv_label_set_text( band_text_, band_text( text ) );
+    lv_anim_delete( band_, set_y );
+    lv_obj_set_y( band_, JKP_TOAST_Y );
     set_visible( band_, true );
+    set_band_text( text );
+}
+
+void LiveScreen::slide_band_in( ui_model::BandText text )
+{
+    set_band_text( text );
+    set_visible( band_, true );
+    slide( band_, JKP_TOAST_Y, lv_anim_path_ease_out, nullptr );
+}
+
+void LiveScreen::set_band_text( ui_model::BandText text )
+{
+    lv_label_set_text( band_text_, band_text( text ) );
 }
 
 void LiveScreen::hide_band()
 {
+    lv_anim_delete( band_, set_y );
+    lv_obj_set_y( band_, panel_size );
     set_visible( band_, false );
     set_band_bar( std::nullopt );
 }
 
+void LiveScreen::slide_band_out()
+{
+    slide( band_, panel_size, lv_anim_path_ease_in_out, hide_band_obj );
+}
+
 void LiveScreen::set_band_bar( std::optional<float> fraction )
 {
-    auto const width = fraction ? std::lround( band_bar_width * std::clamp( *fraction, 0.0F, 1.0F ) ) : 0;
-    lv_obj_set_width( band_bar_, static_cast<std::int32_t>( width ) );
-    set_visible( band_bar_, width > 0 );
+    lv_anim_delete( band_bar_, set_bar_width );
+    set_bar_width( band_bar_, fraction ? bar_width( *fraction ) : 0 );
+}
+
+void LiveScreen::run_band_bar( float from, float to, std::chrono::milliseconds duration )
+{
+    set_band_bar( from );
+    lv_anim_t anim;
+    lv_anim_init( &anim );
+    lv_anim_set_var( &anim, band_bar_ );
+    lv_anim_set_exec_cb( &anim, set_bar_width );
+    lv_anim_set_values( &anim, bar_width( from ), bar_width( to ) );
+    lv_anim_set_duration( &anim, static_cast<std::uint32_t>( duration.count() ) );
+    lv_anim_set_path_cb( &anim, lv_anim_path_linear );
+    lv_anim_start( &anim );
 }
 
 void LiveScreen::show_value()

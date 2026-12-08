@@ -28,6 +28,12 @@ constexpr std::size_t palette_size = 8;
 std::array<std::uint8_t, palette_size + ( stride * size )> buffer{};
 std::array<std::uint8_t, stride * size> frame{};
 lv_display_t *display = nullptr;
+std::chrono::milliseconds test_clock{ 0 };
+
+std::uint32_t tick()
+{
+    return static_cast<std::uint32_t>( test_clock.count() );
+}
 
 struct LvFree {
     void operator()( unsigned char *ptr ) const
@@ -104,6 +110,7 @@ void Screenshot::SetUp()
 {
     if( display == nullptr ) {
         lv_init();
+        lv_tick_set_cb( tick );
         display = lv_display_create( size, size );
         lv_display_set_color_format( display, LV_COLOR_FORMAT_I1 );
         lv_display_set_buffers( display, buffer.data(), nullptr, buffer.size(), LV_DISPLAY_RENDER_MODE_FULL );
@@ -118,6 +125,17 @@ void Screenshot::SetUp()
 lv_obj_t *Screenshot::screen()
 {
     return lv_screen_active();
+}
+
+std::chrono::milliseconds Screenshot::now()
+{
+    return test_clock;
+}
+
+void Screenshot::advance( std::chrono::milliseconds by )
+{
+    test_clock += by;
+    lv_timer_handler();
 }
 
 ::testing::AssertionResult Screenshot::matches( std::string_view name )

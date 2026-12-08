@@ -31,7 +31,7 @@ StatusBar::StatusBar( lv_obj_t *parent )
     , bolt_{ image( parent, icon_bolt, JKP_BOLT_X, JKP_BOLT_Y ) }
     , battery_{ image( parent, icon_batt_00, JKP_BATT_X, JKP_BATT_Y ) }
 {
-    rect( parent, lv_color_white(), JKP_RULE_X0, JKP_RULE1_Y, JKP_RULE_X1 - JKP_RULE_X0 + 1, 1 );
+    rule( parent, JKP_RULE1_Y );
     show();
 }
 

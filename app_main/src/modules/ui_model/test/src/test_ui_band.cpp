@@ -45,6 +45,22 @@ protected:
     Band band_{ spec_timing };
 };
 
+TEST( UiBandBarTest, ShrinkingBarEmptiesOverItsLength )
+{
+    EXPECT_FLOAT_EQ( ui_model::bar_fraction( tare_bar( 1000ms ), 500ms ), 1.0F );
+    EXPECT_FLOAT_EQ( ui_model::bar_fraction( tare_bar( 1000ms ), 1000ms ), 1.0F );
+    EXPECT_FLOAT_EQ( ui_model::bar_fraction( tare_bar( 1000ms ), 1500ms ), 0.75F );
+    EXPECT_FLOAT_EQ( ui_model::bar_fraction( tare_bar( 1000ms ), 3000ms ), 0.0F );
+    EXPECT_FLOAT_EQ( ui_model::bar_fraction( tare_bar( 1000ms ), 9000ms ), 0.0F );
+}
+
+TEST( UiBandBarTest, GrowingBarFillsOverItsLength )
+{
+    EXPECT_FLOAT_EQ( ui_model::bar_fraction( calibration_bar( 0ms ), 0ms ), 0.0F );
+    EXPECT_FLOAT_EQ( ui_model::bar_fraction( calibration_bar( 0ms ), 625ms ), 0.5F );
+    EXPECT_FLOAT_EQ( ui_model::bar_fraction( calibration_bar( 0ms ), 2000ms ), 1.0F );
+}
+
 TEST_F( UiBandTest, StartsOut )
 {
     EXPECT_EQ( band_.view(), std::nullopt );

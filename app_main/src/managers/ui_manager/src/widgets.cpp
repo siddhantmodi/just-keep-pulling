@@ -8,6 +8,7 @@
 #include "widgets.hpp"
 
 #include <array>
+#include <jkp_ui_icons.h>
 
 namespace ui_manager
 {
@@ -16,6 +17,7 @@ void blank( lv_obj_t *screen )
 {
     lv_obj_set_style_bg_color( screen, lv_color_black(), LV_PART_MAIN );
     lv_obj_set_style_bg_opa( screen, LV_OPA_COVER, LV_PART_MAIN );
+    lv_obj_remove_flag( screen, LV_OBJ_FLAG_SCROLLABLE );
 }
 
 lv_obj_t *text( lv_obj_t *parent, lv_font_t const &font, Align align, std::int32_t x, std::int32_t baseline )
@@ -60,6 +62,11 @@ lv_obj_t *rect( lv_obj_t *parent, lv_color_t colour, std::int32_t x, std::int32_
     lv_obj_set_pos( obj, x, y );
     lv_obj_set_size( obj, width, height );
     return obj;
+}
+
+lv_obj_t *rule( lv_obj_t *parent, std::int32_t y )
+{
+    return rect( parent, lv_color_white(), JKP_RULE_X0, y, JKP_RULE_X1 - JKP_RULE_X0 + 1, 1 );
 }
 
 lv_obj_t *image( lv_obj_t *parent, lv_image_dsc_t const &icon, std::int32_t x, std::int32_t y )

@@ -1,0 +1,98 @@
+/**
+ * @file ui.hpp
+ * @brief ui_manager::Ui: what each event does to the display.
+ *
+ * Owns the screen flow and the screen showing, and turns the models' output
+ * into drawing and animations. Only the UI thread calls it: LVGL is single
+ * threaded. Screens the flow asks for that aren't drawn yet leave the last
+ * one showing.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#pragma once
+
+#include "charging_screen.hpp"
+#include "device_model.hpp"
+#include "live_screen.hpp"
+#include "ui_band.hpp"
+#include "ui_flow.hpp"
+#include "ui_status.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <lvgl.h>
+#include <optional>
+
+namespace ui_manager
+{
+
+/** @brief The UI spec's timings. */
+inline constexpr ui_model::FlowTiming flow_timing{ .update_complete = std::chrono::milliseconds{ 2500 },
+                                                   .unit_splash = std::chrono::milliseconds{ 800 },
+                                                   .gg = std::chrono::milliseconds{ 500 },
+                                                   .battery_low = std::chrono::milliseconds{ 3000 },
+                                                   .update_failed = std::chrono::milliseconds{ 3000 } };
+inline constexpr ui_model::BandTiming band_timing{ .tare = std::chrono::milliseconds{ 2000 },
+                                                   .hold_still = std::chrono::milliseconds{ 500 },
+                                                   .zeroed_hold = std::chrono::milliseconds{ 1000 },
+                                                   .not_steady_hold = std::chrono::milliseconds{ 1500 },
+                                                   .calibration_point = std::chrono::milliseconds{ 1250 },
+                                                   .calibration_linger = std::chrono::milliseconds{ 200 },
+                                                   .auto_off_warning = std::chrono::milliseconds{ 10000 } };
+inline constexpr std::uint32_t blink_half_period_ms = 500;
+
+struct Battery {
+    std::uint8_t percent;
+    bool external_power;
+    bool charged;
+};
+
+class Ui
+{
+public:
+    Ui() noexcept;
+    ~Ui();
+    Ui( const Ui & ) = delete;
+    Ui &operator=( const Ui & ) = delete;
+    Ui( Ui && ) = delete;
+    Ui &operator=( Ui && ) = delete;
+
+    /** @brief Draw the intro on a new screen. */
+    void start();
+
+    void on_mode( device_model::Mode mode, std::chrono::milliseconds now );
+    void on_action( device_model::Action action, std::chrono::milliseconds now );
+    void on_ble( bool connected );
+    void on_battery( Battery battery );
+    void on_calibrating( bool measuring, std::chrono::milliseconds now );
+    void on_force( float kg, float peak_kg );
+
+    void on_deadline( std::chrono::milliseconds now );
+    [[nodiscard]] std::optional<std::chrono::milliseconds> deadline() const noexcept;
+
+private:
+    static void on_blink( lv_timer_t *timer );
+
+    /** @brief Draw the flow's screen if it changed, and the band's view. */
+    void show( std::chrono::milliseconds now );
+    void show_band( std::chrono::milliseconds now );
+    void show_status();
+    lv_obj_t *replace_screen();
+    [[nodiscard]] StatusBar *status_bar() noexcept;
+
+    ui_model::Flow flow_{ flow_timing, band_timing };
+    std::optional<ui_model::Screen> shown_;
+    std::optional<LiveScreen> live_;
+    std::optional<ChargingScreen> charging_;
+    std::optional<ui_model::BandView> band_shown_;
+    lv_timer_t *blink_{ nullptr };
+    bool blink_on_{ true };
+    bool connected_{ false };
+    Battery battery_{};
+    bool calibrating_{ false };
+    float kg_{ 0.0F };
+    float peak_kg_{ 0.0F };
+};
+
+} // namespace ui_manager

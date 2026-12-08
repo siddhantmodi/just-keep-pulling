@@ -1,33 +1,174 @@
 /**
  * @file ui_manager.cpp
- * @brief The UI manager: starts LVGL, then its thread runs LVGL's timers and sleeps until the next one is due.
+ * @brief The UI manager's plumbing: a zbus listener feeding its event queue,
+ *        and the thread that hands events to ui_manager::Ui and runs LVGL's
+ *        timers, sleeping until the next event, timer or deadline.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include "ui_manager.hpp"
 
-#include "screens.hpp"
+#include "channels.hpp"
+#include "device_model.hpp"
+#include "ui.hpp"
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/zbus/zbus.h>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <fw/queue_ref.hpp>
 #include <lvgl.h>
 #include <lvgl_zephyr.h>
+#include <optional>
+#include <type_traits>
 
 LOG_MODULE_REGISTER( ui_manager, CONFIG_APP_UI_MANAGER_LOG_LEVEL );
 
 namespace
 {
 
+struct Event {
+    enum class Type : std::uint8_t {
+        mode,        // the device's mode changed (mode)
+        action,      // the device did something (action)
+        ble,         // a client connected or disconnected (flag)
+        battery,     // a battery reading (battery)
+        calibration, // the calibration state changed (flag: measuring a point)
+        force,       // a reading for the display (force)
+    };
+
+    Type type;
+    device_model::Mode mode;
+    device_model::Action action;
+    bool flag;
+    ui_manager::Battery battery;
+    channels::Force force;
+};
+
+static_assert( std::is_trivially_copyable_v<Event>, "events are copied through a k_msgq" );
+
+} // namespace
+
+// NOLINTNEXTLINE(modernize-avoid-c-arrays): the Zephyr macro declares the queue's buffer.
+K_MSGQ_DEFINE( ui_manager_events_msgq, sizeof( Event ), CONFIG_APP_UI_MANAGER_QUEUE_DEPTH, alignof( Event ) );
+
+namespace
+{
+
 const struct device *const display = DEVICE_DT_GET( DT_CHOSEN( zephyr_display ) );
+
+constinit fw::QueueRef<Event> events{ ui_manager_events_msgq };
+constinit std::atomic<std::uint32_t> dropped_events{ 0 };
+
+ui_manager::Ui &ui()
+{
+    static ui_manager::Ui instance;
+    return instance;
+}
+
+std::chrono::milliseconds now()
+{
+    return std::chrono::milliseconds{ k_uptime_get() };
+}
+
+void post( const Event &event )
+{
+    if( !events.put( event, K_NO_WAIT ) ) {
+        dropped_events.fetch_add( 1, std::memory_order_relaxed );
+    }
+}
+
+ui_manager::Battery battery_of( const channels::Battery &battery )
+{
+    return {
+        .percent = battery.percent, .external_power = battery.status.external_power, .charged = battery.status.charge == hal::ChargeState::complete };
+}
+
+/**
+ * @brief zbus listener: runs in the publisher's thread with the channel locked,
+ *        so it only copies the message into the event queue and returns.
+ */
+void on_message( const zbus_channel *chan )
+{
+    if( channels::device_mode.is( chan ) ) {
+        post( { .type = Event::Type::mode, .mode = channels::device_mode.const_msg().mode } );
+    } else if( channels::device_action.is( chan ) ) {
+        post( { .type = Event::Type::action, .action = channels::device_action.const_msg().action } );
+    } else if( channels::ble.is( chan ) ) {
+        post( { .type = Event::Type::ble, .flag = channels::ble.const_msg().connected } );
+    } else if( channels::battery.is( chan ) ) {
+        post( { .type = Event::Type::battery, .battery = battery_of( channels::battery.const_msg() ) } );
+    } else if( channels::calibration_state.is( chan ) ) {
+        auto const measuring = channels::calibration_state.const_msg().status == channels::CalibrationStatus::measuring;
+        post( { .type = Event::Type::calibration, .flag = measuring } );
+    } else if( channels::force.is( chan ) ) {
+        post( { .type = Event::Type::force, .force = channels::force.const_msg() } );
+    }
+}
+
+} // namespace
+
+ZBUS_LISTENER_DEFINE( ui_manager_listener, on_message );
+ZBUS_CHAN_ADD_OBS( device_mode_chan, ui_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( device_action_chan, ui_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( ble_chan, ui_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( battery_chan, ui_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( calibration_state_chan, ui_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( force_chan, ui_manager_listener, 0 );
+
+namespace
+{
+
+void handle( const Event &event )
+{
+    switch( event.type ) {
+    case Event::Type::mode:
+        ui().on_mode( event.mode, now() );
+        return;
+    case Event::Type::action:
+        ui().on_action( event.action, now() );
+        return;
+    case Event::Type::ble:
+        ui().on_ble( event.flag );
+        return;
+    case Event::Type::battery:
+        ui().on_battery( event.battery );
+        return;
+    case Event::Type::calibration:
+        ui().on_calibrating( event.flag, now() );
+        return;
+    case Event::Type::force:
+        ui().on_force( event.force.kg, event.force.peak_kg );
+        return;
+    }
+}
+
+/** @brief Until LVGL's next timer or the UI's deadline, whichever is sooner. */
+k_timeout_t wait( std::uint32_t lvgl_ms )
+{
+    std::optional<std::chrono::milliseconds> wait;
+    if( lvgl_ms != LV_NO_TIMER_READY ) {
+        wait = std::chrono::milliseconds{ lvgl_ms };
+    }
+
+    if( auto const due = ui().deadline() ) {
+        auto const left = std::max( *due - now(), std::chrono::milliseconds{ 0 } );
+        wait = wait ? std::min( *wait, left ) : left;
+    }
+
+    return wait ? K_MSEC( wait->count() ) : K_FOREVER;
+}
 
 void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
 {
-    ui_manager::screens::intro( lv_screen_active() );
+    ui().start();
     std::uint32_t next_ms = lv_timer_handler();
     // The panel shows nothing until blanking is off: the Sharp panel's DISP pin.
     if( int const rc = display_blanking_off( display ); rc != 0 ) {
@@ -35,8 +176,15 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
     }
 
     while( true ) {
-        k_sleep( next_ms == LV_NO_TIMER_READY ? K_FOREVER : K_MSEC( next_ms ) );
+        if( auto const event = events.get( wait( next_ms ) ) ) {
+            handle( *event );
+        }
+
+        ui().on_deadline( now() );
         next_ms = lv_timer_handler();
+        if( auto const dropped = dropped_events.exchange( 0, std::memory_order_relaxed ); dropped != 0 ) {
+            LOG_WRN( "event queue full, %u events dropped", static_cast<unsigned>( dropped ) );
+        }
     }
 }
 

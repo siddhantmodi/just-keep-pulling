@@ -14,6 +14,7 @@
 #include "status_bar.hpp"
 #include "ui_band.hpp"
 
+#include <chrono>
 #include <lvgl.h>
 #include <optional>
 
@@ -37,10 +38,17 @@ public:
         return status_;
     }
 
+    /** @brief Show the band at once, or slide it in from the bottom edge. */
     void show_band( ui_model::BandText text );
+    void slide_band_in( ui_model::BandText text );
+    void set_band_text( ui_model::BandText text );
     void hide_band();
+    void slide_band_out();
+
     /** @brief The bar's length, as a fraction of the full bar; nothing hides it. */
     void set_band_bar( std::optional<float> fraction );
+    /** @brief Change the bar's length linearly from @p from to @p to. */
+    void run_band_bar( float from, float to, std::chrono::milliseconds duration );
 
 private:
     void show_value();

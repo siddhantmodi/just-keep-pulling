@@ -50,6 +50,9 @@ struct BandBar {
     bool operator==( const BandBar & ) const = default;
 };
 
+/** @brief How much of the bar shows at @p now: 0 is empty, 1 is full. */
+[[nodiscard]] float bar_fraction( BandBar bar, std::chrono::milliseconds now ) noexcept;
+
 struct BandView {
     BandText text;
     std::optional<BandBar> bar;

@@ -88,6 +88,21 @@ classDiagram
     namespace ui_manager {
         class ui_manager_thread {
             starts LVGL, then its only caller
+            runs LVGL's timers and the Ui's deadline
+        }
+        class Ui {
+            +start()
+            +on_mode(Mode, now), on_action(Action, now)
+            +on_ble(bool), on_battery(Battery)
+            +on_calibrating(bool, now)
+            +on_force(kg, peak_kg)
+            +on_deadline(now), deadline() ms?
+            ui_model::Flow, the screen showing
+        }
+        class ChargingScreen {
+            +ChargingScreen(screen)
+            +set_percent(percent)
+            +status() StatusBar
         }
         class screens {
             <<free functions>>
@@ -97,8 +112,9 @@ classDiagram
             +LiveScreen(screen)
             +set_unit(Unit), set_value(kg), set_peak(kg)
             +status() StatusBar
-            +show_band(BandText), hide_band()
-            +set_band_bar(fraction?)
+            +show_band(BandText), slide_band_in(BandText), set_band_text(BandText)
+            +hide_band(), slide_band_out()
+            +set_band_bar(fraction?), run_band_bar(from, to, duration)
         }
         class StatusBar {
             +StatusBar(parent)
@@ -332,6 +348,7 @@ classDiagram
             <<module, pure>>
             status(StatusInput) Status
             Band(BandTiming): tare, calibration, auto-off warning
+            bar_fraction(BandBar, now) float
             Flow(FlowTiming, BandTiming): which Screen shows
         }
         class pull_tracker {
@@ -560,7 +577,18 @@ classDiagram
     Ads1220 ..> ads1220_driver
     ads1220_emul ..> ads1220_driver : answers its SPI
     emulated_load ..> ads1220_emul : set_source
-    ui_manager_thread ..> screens : draws
+    ui_manager_thread ..> Ui : events, deadline
+    device_mode ..> ui_manager_thread : listener, queue
+    device_action ..> ui_manager_thread : listener, queue
+    ble ..> ui_manager_thread : listener, queue
+    battery ..> ui_manager_thread : listener, queue
+    calibration_state ..> ui_manager_thread : measuring, listener, queue
+    force ..> ui_manager_thread : listener, queue
+    Ui ..> ui_model : Flow, status
+    Ui ..> screens : intro
+    Ui *-- LiveScreen
+    Ui *-- ChargingScreen
+    ChargingScreen *-- StatusBar
     screens ..> widgets
     LiveScreen *-- StatusBar
     LiveScreen ..> widgets
@@ -580,6 +608,8 @@ The device manager's thread runs `device_model::Device`: the device's mode and w
 
 It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 
+The UI manager's thread hands events to `Ui` and runs LVGL's timers, sleeping until the next event, timer or the `Ui`'s deadline; it is the only thread that calls LVGL. A zbus listener copies the device's mode and actions, the connection, the battery, whether a calibration point is being measured and the display's readings into its queue. `Ui` feeds them to `ui_model::Flow` and draws the screen it asks for: the intro while the device boots, then the live screen, or the charging screen on USB; screens not drawn yet (the power-off hold, gg, the update screens) leave the last one showing. The status bar shows `ui_model::status()`, an LVGL timer blinking its icons at 1 Hz when they should. The band slides in and out (200 ms) and runs its bar as the `Band` says; calibration drives it for now. The measurement manager publishes the display's reading on `channels::force` while it samples: the mean of about 100 ms of samples and the `pull_tracker`'s peak, which comes from every sample, and 0 for both after a tare.
+
 ## Production wiring
 
 Each component's production file binds the concrete types (see `docs/architecture.md`, Component pattern):
@@ -590,7 +620,7 @@ Each component's production file binds the concrete types (see `docs/architectur
 | `device_manager::start()` | `device_model::Device` in `device_manager.cpp`, built on first use | the battery channel as `power_manager::start()` left it; the settling time from Kconfig; thread priority 6 |
 | `measurement_manager::start()` | `Measurement` in `measurement_manager.cpp`, built on first use | `load_cell()`, `client()`, and the device ID as at boot; thread priority 2. Started only if the load cell did |
 | `power_manager::start( pmic_ready )` | `Power`, `Activity` and `Indicator` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks and idle power-off only if the PMIC started), `led()`, `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |
-| `ui_manager::start()` | the thread in `ui_manager.cpp`, which draws the intro screen for now; the fonts, icons and layout from `ui/lvgl` (`CONFIG_JKP_UI_ASSETS`) | the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: on the XIAO, the Sharp LS013B7DH03 (`sharp,ls0xx`) on SPIM22 (SCLK P1.03, SI P1.07, SCS P1.08, DISP P1.30, EXTCOMIN P1.29 at 60 Hz); on native_sim a dummy display (`zephyr,dummy-dc`), or an SDL window with `display_sim.conf` and `display_sim.overlay`; set to 1 bit per pixel (`PIXEL_FORMAT_MONO01`) before `lvgl_init()` (`CONFIG_LV_Z_AUTO_INIT=n`); thread priority 8 |
+| `ui_manager::start()` | the thread in `ui_manager.cpp`, and `Ui` built on first use in it; the fonts, icons and layout from `ui/lvgl` (`CONFIG_JKP_UI_ASSETS`) | the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: on the XIAO, the Sharp LS013B7DH03 (`sharp,ls0xx`) on SPIM22 (SCLK P1.03, SI P1.07, SCS P1.08, DISP P1.30, EXTCOMIN P1.29 at 60 Hz); on native_sim a dummy display (`zephyr,dummy-dc`), or an SDL window with `display_sim.conf` and `display_sim.overlay`; set to 1 bit per pixel (`PIXEL_FORMAT_MONO01`) before `lvgl_init()` (`CONFIG_LV_Z_AUTO_INIT=n`); thread priority 8 |
 | none: `button_svc` registers itself (`INPUT_CALLBACK_DEFINE`) | a `gesture::Recognizer` in `button_svc.cpp`, on the system work queue | the devicetree `jkp,button` chosen input device: `gpio-keys` on an emulated GPIO on native_sim, or the SDL window's touch input with `display_sim.overlay` (a click is a press); on the XIAO, the nPM1300's SHPHLD (`jkp,npm13xx-shphld`), its events interrupting on P1.26 (the PMIC's GPIO1); timings from Kconfig (`CONFIG_APP_BUTTON_*_MS`) |
 | `led_svc::led()` | `Led` on three Zephyr LEDs (`led_dt_spec`) | devicetree aliases `status-led-red`, `-green`, `-blue`: the XIAO's RGB LED on PWM20 (pwm-leds, active low, 1 ms period; red P1.22, green P1.24, blue P1.23), or emulated GPIOs (gpio-leds) on native_sim |
 | `pmic_svc::pmic()` | `Pmic` on `hal::zephyr::Npm13xxCharger` and `RegulatorShipMode` | devicetree aliases `pmic-charger` and `pmic-regulators`: the XIAO's nPM1300 (bit-banged I2C on P1.18/P1.17), or the emulated chip on native_sim |

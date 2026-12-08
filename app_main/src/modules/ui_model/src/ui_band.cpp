@@ -7,6 +7,8 @@
 
 #include "ui_band.hpp"
 
+#include <algorithm>
+
 namespace ui_model
 {
 
@@ -19,6 +21,13 @@ BandView with_bar( BandText text, BandBar::Motion motion, std::chrono::milliseco
 }
 
 } // namespace
+
+float bar_fraction( BandBar bar, std::chrono::milliseconds now ) noexcept
+{
+    auto const elapsed = std::clamp( now - bar.started_at, std::chrono::milliseconds{ 0 }, bar.length );
+    auto const done = bar.length.count() > 0 ? static_cast<float>( elapsed.count() ) / static_cast<float>( bar.length.count() ) : 1.0F;
+    return bar.motion == BandBar::Motion::grows ? done : 1.0F - done;
+}
 
 Band::Band( BandTiming timing ) noexcept
     : timing_{ timing }

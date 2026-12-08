@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <gtest/gtest.h>
 #include <lvgl.h>
 #include <string_view>
@@ -18,6 +19,12 @@ protected:
     void SetUp() override;
 
     [[nodiscard]] static lv_obj_t *screen();
+
+    /** @brief The test's clock, which LVGL's tick follows: it only moves on advance(). */
+    [[nodiscard]] static std::chrono::milliseconds now();
+
+    /** @brief Move the clock on and run LVGL's timers: animations step to the new time. */
+    static void advance( std::chrono::milliseconds by );
 
     /**
      * @brief Render the screen and compare it with test/screens/<name>.png: white ink on black.
