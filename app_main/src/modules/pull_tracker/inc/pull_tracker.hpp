@@ -26,7 +26,10 @@ struct Config {
 class Tracker
 {
 public:
-    explicit Tracker( Config config ) noexcept;
+    constexpr explicit Tracker( Config config ) noexcept
+        : config_{ config }
+    {
+    }
 
     /** @return True when this sample starts a pull. */
     [[nodiscard]] bool on_sample( float kg, std::chrono::microseconds timestamp ) noexcept;

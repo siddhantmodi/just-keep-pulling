@@ -21,6 +21,7 @@ add_subdirectory(src/modules/device_model)
 add_subdirectory(src/modules/gesture)
 add_subdirectory(src/modules/number_format)
 add_subdirectory(src/modules/progressor)
+add_subdirectory(src/modules/pull_tracker)
 add_subdirectory(src/modules/ui_model)
 
 # Services: one subsystem or peripheral each, no thread of their own

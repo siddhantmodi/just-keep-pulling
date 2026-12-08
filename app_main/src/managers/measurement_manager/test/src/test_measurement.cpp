@@ -105,6 +105,14 @@ std::vector<progressor::Sample> samples_in( const std::vector<std::uint8_t> &pac
     return samples;
 }
 
+// What the force channel holds before a test's samples: no reading looks like it.
+constexpr channels::Force unread{ .kg = -99.0F, .peak_kg = -99.0F };
+
+channels::Force force()
+{
+    return channels::force.read( K_NO_WAIT ).value_or( unread );
+}
+
 class MeasurementTest : public testing::Test
 {
 protected:
@@ -141,6 +149,19 @@ protected:
         ON_CALL( load_cell_, sample_rate() ).WillByDefault( Return( rate ) );
         period_us_ = 1'000'000U / hal::samples_per_second( rate );
         ASSERT_TRUE( measurement_.handle( command( Opcode::start_measurement ) ) );
+    }
+
+    /** @brief Read @p kg from now on, still one period apart. */
+    void hold( float kg )
+    {
+        ON_CALL( load_cell_, read( _ ) )
+            .WillByDefault(
+                [this, kg]( std::chrono::microseconds /*timeout*/ )
+                {
+                    auto const sample = load_cell_svc::ForceSample{ .kg = kg, .timestamp_us = next_us_ };
+                    next_us_ += period_us_;
+                    return fw::Result<load_cell_svc::ForceSample>{ sample };
+                } );
     }
 
     void sample( unsigned count )
@@ -319,17 +340,79 @@ TEST_F( MeasurementTest, ReportsAPullAtMostEveryTenSeconds )
 {
     start_measuring( hal::SampleRate::sps20 );
     ASSERT_TRUE( channels::pull.publish( { .kg = 0.0F }, K_NO_WAIT ) );
-    next_kg_ = -25.0F; // pulls read either sign; this test only needs a large load
+    next_kg_ = 25.0F;
     auto const pulled = [] { return channels::pull.read( K_NO_WAIT ).value_or( channels::Pull{} ).kg; };
 
     sample( 1 );
-    EXPECT_FLOAT_EQ( pulled(), -25.0F );
+    EXPECT_FLOAT_EQ( pulled(), 25.0F );
 
     ASSERT_TRUE( channels::pull.publish( { .kg = 0.0F }, K_NO_WAIT ) );
     sample( 199 ); // 9.95 s later
     EXPECT_FLOAT_EQ( pulled(), 0.0F );
     sample( 1 ); // 10 s
     EXPECT_NE( pulled(), 0.0F );
+}
+
+TEST_F( MeasurementTest, PushingIsNotAPull )
+{
+    start_measuring();
+    ASSERT_TRUE( channels::pull.publish( { .kg = 0.0F }, K_NO_WAIT ) );
+    hold( -25.0F );
+
+    sample( 3 );
+
+    EXPECT_FLOAT_EQ( channels::pull.read( K_NO_WAIT ).value_or( channels::Pull{ .kg = 99.0F } ).kg, 0.0F );
+}
+
+TEST_F( MeasurementTest, PublishesTheMeanForceEveryTenthOfASecond )
+{
+    start_measuring( hal::SampleRate::sps20 );
+    ASSERT_TRUE( channels::force.publish( unread, K_NO_WAIT ) );
+
+    sample( 2 ); // 0 and 1 kg, 50 ms apart
+    EXPECT_FLOAT_EQ( force().kg, unread.kg );
+
+    sample( 1 ); // 2 kg, 100 ms after the first
+    EXPECT_FLOAT_EQ( force().kg, 1.0F );
+    EXPECT_FLOAT_EQ( force().peak_kg, 0.0F );
+}
+
+TEST_F( MeasurementTest, ForceCarriesThePeakOfThePull )
+{
+    start_measuring( hal::SampleRate::sps20 );
+    hold( 30.0F );
+    sample( 3 );
+    hold( 0.0F );
+    sample( 3 );
+
+    EXPECT_FLOAT_EQ( force().kg, 0.0F );
+    EXPECT_FLOAT_EQ( force().peak_kg, 30.0F );
+}
+
+TEST_F( MeasurementTest, ATareZeroesTheForceAndThePeak )
+{
+    start_measuring( hal::SampleRate::sps20 );
+    hold( 30.0F );
+    sample( 3 );
+
+    ASSERT_TRUE( measurement_.handle( command( Opcode::tare ) ) );
+
+    EXPECT_FLOAT_EQ( force().kg, 0.0F );
+    EXPECT_FLOAT_EQ( force().peak_kg, 0.0F );
+}
+
+TEST_F( MeasurementTest, AFailedTareKeepsThePeak )
+{
+    start_measuring( hal::SampleRate::sps20 );
+    hold( 30.0F );
+    sample( 3 );
+    EXPECT_CALL( load_cell_, tare() ).WillOnce( Return( std::unexpected( std::errc::timed_out ) ) );
+
+    EXPECT_FALSE( measurement_.handle( command( Opcode::tare ) ) );
+
+    hold( 0.0F );
+    sample( 3 );
+    EXPECT_FLOAT_EQ( force().peak_kg, 30.0F );
 }
 
 TEST_F( MeasurementTest, ALightLoadIsNotAPull )

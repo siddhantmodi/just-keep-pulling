@@ -12,11 +12,6 @@
 namespace pull_tracker
 {
 
-Tracker::Tracker( Config config ) noexcept
-    : config_{ config }
-{
-}
-
 bool Tracker::on_sample( float kg, std::chrono::microseconds timestamp ) noexcept
 {
     if( frozen_ ) {

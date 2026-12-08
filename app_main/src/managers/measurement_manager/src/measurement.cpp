@@ -71,9 +71,17 @@ fw::Result<> Measurement::on_command( const progressor::Command &command )
 
     switch( command.opcode ) {
     case Opcode::tare:
+    {
         // The pending samples were measured with the old tare.
         send_batch();
-        return load_cell_.tare();
+        auto ret = load_cell_.tare();
+        if( ret ) {
+            tracker_.on_tare();
+            publish_force( 0.0F );
+        }
+
+        return ret;
+    }
     case Opcode::start_measurement:
         return start_measurement();
     case Opcode::stop_measurement:
@@ -367,7 +375,7 @@ fw::Result<> Measurement::sample()
         send_batch();
     }
 
-    report_pull( *sample );
+    track( *sample );
     return {};
 }
 
@@ -397,17 +405,47 @@ void Measurement::send_batch()
     LOG_ERR( "samples not sent: %d", fw::err::to_zephyr( sent.error() ) );
 }
 
+void Measurement::track( const load_cell_svc::ForceSample &sample )
+{
+    static_cast<void>( tracker_.on_sample( sample.kg, std::chrono::microseconds{ sample.timestamp_us } ) );
+    report_pull( sample );
+    report_force( sample );
+}
+
 void Measurement::report_pull( const load_cell_svc::ForceSample &sample )
 {
     constexpr auto interval_us = std::chrono::duration_cast<std::chrono::microseconds>( pull_report_interval ).count();
-    if( std::fabs( sample.kg ) < pull_threshold_kg ||
-        ( last_pull_us_ && sample.timestamp_us - *last_pull_us_ < static_cast<std::uint64_t>( interval_us ) ) ) {
+    if( !tracker_.pulling() || ( last_pull_us_ && sample.timestamp_us - *last_pull_us_ < static_cast<std::uint64_t>( interval_us ) ) ) {
         return;
     }
 
     last_pull_us_ = sample.timestamp_us;
     if( auto ret = channels::pull.publish( { .kg = sample.kg }, channels::lock_timeout ); !ret ) {
         LOG_ERR( "pull publish failed: %d", fw::err::to_zephyr( ret.error() ) );
+    }
+}
+
+void Measurement::report_force( const load_cell_svc::ForceSample &sample )
+{
+    constexpr auto interval_us = std::chrono::duration_cast<std::chrono::microseconds>( display_interval ).count();
+    display_sum_kg_ += sample.kg;
+    ++display_count_;
+    if( !display_since_us_ ) {
+        display_since_us_ = sample.timestamp_us;
+    }
+
+    if( sample.timestamp_us - *display_since_us_ >= static_cast<std::uint64_t>( interval_us ) ) {
+        publish_force( display_sum_kg_ / static_cast<float>( display_count_ ) );
+    }
+}
+
+void Measurement::publish_force( float kg )
+{
+    display_sum_kg_ = 0.0F;
+    display_count_ = 0;
+    display_since_us_.reset();
+    if( auto ret = channels::force.publish( { .kg = kg, .peak_kg = tracker_.peak() }, channels::lock_timeout ); !ret ) {
+        LOG_ERR( "force publish failed: %d", fw::err::to_zephyr( ret.error() ) );
     }
 }
 

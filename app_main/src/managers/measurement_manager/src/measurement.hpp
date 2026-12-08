@@ -15,6 +15,7 @@
 #include "channels.hpp"
 #include "load_cell_svc.hpp"
 #include "progressor.hpp"
+#include "pull_tracker.hpp"
 #include "sample_stats.hpp"
 
 #include <array>
@@ -36,8 +37,11 @@ inline constexpr std::string_view app_version = CONFIG_APP_MEASUREMENT_MANAGER_A
 /** @brief Longest time a batch collects samples, so low rates still update the client often (Crimpdeq's). */
 inline constexpr std::chrono::milliseconds max_batch_duration{ 50 };
 
-/** @brief A load at least this far from zero, either way, is someone pulling: well above noise and drift after a tare. */
-inline constexpr float pull_threshold_kg = 2.0F;
+/** @brief The UI spec's pull: from above 2 kg until below 1 kg for 300 ms; the peak resets 5 s after it. */
+inline constexpr pull_tracker::Config pull_config{
+    .start_kg = 2.0F, .end_kg = 1.0F, .end_hold = std::chrono::milliseconds{ 300 }, .peak_hold = std::chrono::seconds{ 5 } };
+/** @brief The display's reading is the mean over this long, so its last digit doesn't flicker (UI spec). */
+inline constexpr std::chrono::milliseconds display_interval{ 100 };
 /** @brief A pull is reported at most this often: the power manager only checks for activity every 10 s. */
 inline constexpr std::chrono::seconds pull_report_interval{ 10 };
 /** @brief Consecutive failed reads after which the measurement stops, rather than retrying forever. */
@@ -162,8 +166,14 @@ private:
     void log_stats() const;
     /** @brief Publish channels::measurement_state: a measurement starting or stopping is activity for the power manager. */
     void publish_state() const;
-    /** @brief Publish channels::pull for a sample that shows one, at most every pull_report_interval. */
+    /** @brief Feed the pull tracker, and report what it and the display need. */
+    void track( const load_cell_svc::ForceSample &sample );
+    /** @brief Publish channels::pull while a pull is on, at most every pull_report_interval. */
     void report_pull( const load_cell_svc::ForceSample &sample );
+    /** @brief Publish channels::force once display_interval of samples is in. */
+    void report_force( const load_cell_svc::ForceSample &sample );
+    /** @brief Publish channels::force now, starting a new mean. */
+    void publish_force( float kg );
     /** @brief Samples per batch: what one notification carries, and no more than max_batch_duration of them. */
     [[nodiscard]] std::size_t batch_capacity() const;
 
@@ -173,6 +183,10 @@ private:
     std::optional<hal::SampleRate> rate_; // empty: not measuring
     std::optional<std::uint64_t> origin_us_;
     std::optional<std::uint64_t> last_pull_us_;
+    pull_tracker::Tracker tracker_{ pull_config };
+    float display_sum_kg_{ 0.0F };
+    unsigned display_count_{ 0 };
+    std::optional<std::uint64_t> display_since_us_;
     std::array<progressor::Sample, progressor::max_samples_per_packet> batch_{};
     std::size_t batch_size_{ 0 };
     std::size_t batch_capacity_{ 1 };

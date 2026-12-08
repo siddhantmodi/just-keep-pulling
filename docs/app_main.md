@@ -282,6 +282,10 @@ classDiagram
             <<zbus>>
             float kg
         }
+        class force {
+            <<zbus>>
+            float kg, peak_kg
+        }
         class button {
             <<zbus>>
             gesture::Gesture gesture
@@ -329,6 +333,12 @@ classDiagram
             status(StatusInput) Status
             Band(BandTiming): tare, calibration, auto-off warning
             Flow(FlowTiming, BandTiming): which Screen shows
+        }
+        class pull_tracker {
+            <<module, pure>>
+            Tracker(Config)
+            on_sample(kg, timestamp) bool, on_tare(), set_frozen(bool)
+            peak() float, pulling() bool
         }
         class device_model {
             <<module, pure>>
@@ -511,7 +521,9 @@ classDiagram
     ble ..> Activity : listener, queue
     measurement_state ..> Activity : listener, queue
     Measurement ..> measurement_state : publishes
-    Measurement ..> pull : publishes, at most every 10 s
+    Measurement ..> pull_tracker : every sample
+    Measurement ..> pull : publishes while pulling, at most every 10 s
+    Measurement ..> force : publishes, every 100 ms
     pull ..> Activity : listener, queue
     button ..> Activity : listener, queue
     button ..> device_manager_thread : listener, queue
@@ -562,7 +574,7 @@ The measurement manager's thread takes `Event`s off its queue (fed by a zbus lis
 
 The power manager's thread reads the battery every 5 s (its timer posts an `Event`), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes and before ship mode, and resumed at boot, so a reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and, 0.5 s later, the PMIC enters ship mode. It is the only caller of `IPmic`.
 
-The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls and button gestures reset it. The measurement manager publishes a pull (`channels::pull`) when a sample is 2 kg or more from zero, at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 5 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the gauge is saved and the PMIC enters ship mode; the button (SHPHLD) or USB power starts the device again from reset. The device manager's `power_off` (a long press, 3 s) also powers off: it disconnects the client and enters ship mode on the disconnection, or at the next check if none comes, and nothing cancels it. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
+The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls and button gestures reset it. The measurement manager publishes a pull (`channels::pull`) while its `pull_tracker` sees one (from above 2 kg until below 1 kg for 300 ms), at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 5 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the gauge is saved and the PMIC enters ship mode; the button (SHPHLD) or USB power starts the device again from reset. The device manager's `power_off` (a long press, 3 s) also powers off: it disconnects the client and enters ship mode on the disconnection, or at the next check if none comes, and nothing cancels it. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
 
 The device manager's thread runs `device_model::Device`: the device's mode and what the button's gestures do, with or without a display. A zbus listener copies button gestures, USB from the battery readings and whether a calibration point is being measured into its queue, and a timer fires at the model's deadline. It publishes the mode on `channels::device_mode` when it changes, and each action on `channels::device_action`: the power manager acts on `power_off`; `tare` and `toggle_unit` have no taker yet. It boots for 1.2 s while the load cell settles, then asks for the boot tare, or charges if USB is connected; `start()` reads the battery channel the power manager has just filled, so it knows. Gestures do nothing while booting, charging, updating, calibrating or powering off, and double and long presses wait for a running tare.
 

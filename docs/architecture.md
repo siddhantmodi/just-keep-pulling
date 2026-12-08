@@ -136,7 +136,7 @@ Tests construct a fresh instance per test with mocks: no singleton reset, no lin
 | `load_cell_svc` | `load-cell-adc` (ADS1220), settings (`load_cell/factor`, `load_cell/rate`) |
 | `pmic_svc` | `pmic-charger` and `pmic-regulators` (the nPM1300) |
 | `ble_svc` | `identity_svc::identity()`, `load_cell_svc::load_cell()` (the thread-safe sample rate only, for the JustKeepPulling service), channels `progressor_command`, `config_command` and `ble` (out), `battery` and `calibration_state` (in) |
-| `measurement_manager` | `load_cell_svc::load_cell()`, `ble_svc::client()`, `identity_svc::identity()`, channels `progressor_command`, `config_command` and `ble` (in), `measurement_state`, `calibration_state` and `pull` (out), `battery` (read) |
+| `measurement_manager` | `load_cell_svc::load_cell()`, `ble_svc::client()`, `identity_svc::identity()`, channels `progressor_command`, `config_command` and `ble` (in), `measurement_state`, `calibration_state`, `pull` and `force` (out), `battery` (read) |
 | `led_svc` | `status-led-red`, `status-led-green`, `status-led-blue` (PWM on the XIAO, GPIO on native_sim) |
 | `button_svc` | the `jkp,button` chosen input device, channel `button` (out) |
 | `device_manager` | channels `button`, `battery` and `calibration_state` (in), `device_mode` and `device_action` (out) |
