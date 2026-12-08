@@ -9,6 +9,7 @@
 #include "screens.hpp"
 #include "screenshot.hpp"
 #include "ui_status.hpp"
+#include "unit_splash_screen.hpp"
 
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -44,6 +45,12 @@ TEST_F( Screens, Intro )
 {
     ui_manager::screens::intro( screen() );
     EXPECT_TRUE( matches( "01_intro" ) );
+}
+
+TEST_F( Screens, UnitSplash )
+{
+    ui_manager::UnitSplashScreen const splash{ screen(), Unit::lb };
+    EXPECT_TRUE( matches( "unit_change_lb" ) );
 }
 
 TEST_F( LiveScreens, Live )

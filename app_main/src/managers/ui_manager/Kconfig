@@ -2,7 +2,7 @@
 
 config APP_UI_MANAGER
 	bool "UI manager"
-	depends on ZBUS && LVGL && !LV_Z_AUTO_INIT && !LV_Z_RUN_LVGL_ON_WORKQUEUE
+	depends on ZBUS && LVGL && SETTINGS && !LV_Z_AUTO_INIT && !LV_Z_RUN_LVGL_ON_WORKQUEUE
 	select JKP_UI_ASSETS
 	help
 	  Starts LVGL on the display, then draws the UI from its thread, the

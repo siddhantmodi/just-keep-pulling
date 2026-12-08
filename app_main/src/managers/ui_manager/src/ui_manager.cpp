@@ -29,7 +29,7 @@
 #include <optional>
 #include <type_traits>
 
-LOG_MODULE_REGISTER( ui_manager, CONFIG_APP_UI_MANAGER_LOG_LEVEL );
+LOG_MODULE_DECLARE( ui_manager, CONFIG_APP_UI_MANAGER_LOG_LEVEL );
 
 namespace
 {

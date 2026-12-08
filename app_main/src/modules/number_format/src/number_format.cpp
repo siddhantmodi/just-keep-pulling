@@ -53,4 +53,9 @@ Text format( float kg, Unit unit ) noexcept
     return text;
 }
 
+std::string_view symbol( Unit unit ) noexcept
+{
+    return unit == Unit::lb ? "lb" : "kg";
+}
+
 } // namespace number_format

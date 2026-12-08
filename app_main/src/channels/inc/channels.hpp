@@ -140,7 +140,7 @@ inline constexpr fw::ChannelRef<Button> button{ button_chan };
 inline constexpr fw::ChannelRef<DeviceMode> device_mode{ device_mode_chan };
 /** @brief Published by the measurement manager while sampling, about every 100 ms, and at 0 after a tare. */
 inline constexpr fw::ChannelRef<Force> force{ force_chan };
-/** @brief tare and toggle_unit for the measurement manager, the hold for the display, power_off for the power manager. */
+/** @brief tare for the measurement manager, toggle_unit and the hold for the display, power_off for the power manager. */
 inline constexpr fw::ChannelRef<DeviceAction> device_action{ device_action_chan };
 
 } // namespace channels

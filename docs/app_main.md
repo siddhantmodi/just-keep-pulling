@@ -101,11 +101,16 @@ classDiagram
             +on_force(kg, peak_kg)
             +on_deadline(now), deadline() ms?
             ui_model::Flow, the screen showing
+            settings key ui/unit
         }
         class ChargingScreen {
             +ChargingScreen(screen)
             +set_percent(percent)
             +status() StatusBar
+        }
+        class UnitSplashScreen {
+            +UnitSplashScreen(screen, Unit)
+            +set_unit(Unit)
         }
         class screens {
             <<free functions>>
@@ -349,7 +354,7 @@ classDiagram
         }
         class number_format {
             <<module, pure>>
-            format(kg, Unit) Text
+            format(kg, Unit) Text, symbol(Unit)
             kg, lb
         }
         class ui_model {
@@ -357,7 +362,7 @@ classDiagram
             status(StatusInput) Status
             Band(BandTiming): tare, calibration, auto-off warning
             bar_fraction(BandBar, now) float
-            Flow(FlowTiming, BandTiming): which Screen shows
+            Flow(FlowTiming, BandTiming): which Screen shows, the Unit
         }
         class tare {
             <<module, pure>>
@@ -526,6 +531,7 @@ classDiagram
     LoadCell --> ILoadCellAdc : adc_
     LoadCell ..> calibration
     LoadCell ..> fw_settings : "load_cell/factor", "load_cell/points", "load_cell/rate"
+    Ui ..> fw_settings : "ui/unit"
     LoadCell ..> ForceSample
     ILoadCellAdc ..> SampleRate
     ILoadCellAdc ..> LoadCellSample
@@ -607,7 +613,10 @@ classDiagram
     Ui ..> screens : intro
     Ui *-- LiveScreen
     Ui *-- ChargingScreen
+    Ui *-- UnitSplashScreen
     ChargingScreen *-- StatusBar
+    UnitSplashScreen ..> widgets
+    UnitSplashScreen ..> number_format : symbol
     screens ..> widgets
     LiveScreen *-- StatusBar
     LiveScreen ..> widgets
@@ -615,6 +624,7 @@ classDiagram
     LiveScreen ..> ui_model : BandText
     StatusBar ..> ui_model : Status
     ui_model ..> device_model : follows
+    ui_model ..> number_format : Unit
 ```
 
 The measurement manager's thread takes `Event`s off its queue (fed by a zbus listener on its four channels) and, while sampling, calls `sample()` between them. While measuring, each `ForceSample` becomes a `progressor::Sample` with its time since the measurement started, and batches of up to 50 ms (at most what one notification carries) go out through `ble_svc::client()`. It also applies configuration requests from the JustKeepPulling service (`channels::config_command`: a calibration point, a calibration reset, the sample rate) and publishes how calibration went on `channels::calibration_state`, which the service reads and notifies. The same calibration, sample rate and battery state are also on the Progressor control point, as the Crimpdeq commands its app uses (0x69, 0x72, 0x74-0x78): those answer with the calibration (the factor, then each point), and with the rate or battery state. Replies to commands wait up to 1 s for room in the notification queue, since a calibration is up to 21 notifications; streamed samples are dropped instead. The power manager does not count the status polls (0x6F, 0x76, 0x77) as activity. It is the only caller of `ILoadCell`'s single-threaded operations; the JustKeepPulling service and the debug shell only read the thread-safe sample rate. For bring-up, the debug shell publishes the same tare, start, stop and calibration commands a client would, and each measurement's `SampleStats` (the rate it really ran at, gaps, lost samples, the spread of the raw codes) are logged when it stops.
@@ -625,11 +635,11 @@ The power manager's thread reads the battery every 5 s (its timer posts an `Even
 
 The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls and button gestures reset it. The measurement manager publishes a pull (`channels::pull`) while its `pull_tracker` sees one (from above 2 kg until below 1 kg for 300 ms), at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 5 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the gauge is saved and the PMIC enters ship mode; the button (SHPHLD) or USB power starts the device again from reset. The device manager's `power_off` (a long press, 3 s) also powers off: it disconnects the client and enters ship mode on the disconnection, or at the next check if none comes, and nothing cancels it. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
 
-The device manager's thread runs `device_model::Device`: the device's mode and what the button's gestures do, with or without a display. A zbus listener copies button gestures, USB from the battery readings, whether a calibration point is being measured and whether a tare is running into its queue, and a timer fires at the model's deadline. It publishes the mode on `channels::device_mode` when it changes, and each action on `channels::device_action`: the measurement manager runs `tare`, and the power manager acts on `power_off`; `toggle_unit` has no taker yet. It boots for 1.2 s while the load cell settles, then asks for the boot tare, or charges if USB is connected; `start()` reads the battery channel the power manager has just filled, so it knows. Gestures do nothing while booting, charging, updating, calibrating or powering off, and double and long presses wait for a running tare.
+The device manager's thread runs `device_model::Device`: the device's mode and what the button's gestures do, with or without a display. A zbus listener copies button gestures, USB from the battery readings, whether a calibration point is being measured and whether a tare is running into its queue, and a timer fires at the model's deadline. It publishes the mode on `channels::device_mode` when it changes, and each action on `channels::device_action`: the measurement manager runs `tare`, the UI takes `toggle_unit` and the hold, and the power manager acts on `power_off`. It boots for 1.2 s while the load cell settles, then asks for the boot tare, or charges if USB is connected; `start()` reads the battery channel the power manager has just filled, so it knows. Gestures do nothing while booting, charging, updating, calibrating or powering off, and double and long presses wait for a running tare.
 
 It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 
-The UI manager's thread hands events to `Ui`, all that are queued before it draws, and runs LVGL's timers, sleeping until the next event, timer or the `Ui`'s deadline; it is the only thread that calls LVGL. A zbus listener copies the device's mode and actions, the connection, the battery, whether a calibration point is being measured, the tare's progress and the display's readings into its queue. `Ui` feeds them to `ui_model::Flow` and draws the screen it asks for: the intro while the device boots, then the live screen, or the charging screen on USB; screens not drawn yet (the power-off hold, gg, the update screens) leave the last one showing. The status bar shows `ui_model::status()`, an LVGL timer blinking its icons at 1 Hz when they should. The band slides in and out (200 ms) and runs its bar as the `Band` says, for tares and calibration points. The measurement manager publishes the display's reading on `channels::force` while it samples: the mean of about 100 ms of samples and the `pull_tracker`'s peak, which comes from every sample, and 0 for both after a tare. A peak that falls has reset, and counts down over 500 ms; after a tare, the band hides the countdown.
+The UI manager's thread hands events to `Ui`, all that are queued before it draws, and runs LVGL's timers, sleeping until the next event, timer or the `Ui`'s deadline; it is the only thread that calls LVGL. A zbus listener copies the device's mode and actions, the connection, the battery, whether a calibration point is being measured, the tare's progress and the display's readings into its queue. `Ui` feeds them to `ui_model::Flow` and draws the screen it asks for: the intro while the device boots, then the live screen, or the charging screen on USB; screens not drawn yet (the power-off hold, gg, the update screens) leave the last one showing. The status bar shows `ui_model::status()`, an LVGL timer blinking its icons at 1 Hz when they should. The band slides in and out (200 ms) and runs its bar as the `Band` says, for tares and calibration points. The measurement manager publishes the display's reading on `channels::force` while it samples: the mean of about 100 ms of samples and the `pull_tracker`'s peak, which comes from every sample, and 0 for both after a tare. A peak that falls has reset, and counts down over 500 ms; after a tare, the band hides the countdown. `toggle_unit` switches kg ↔ lb on the live screen: the unit splash pushes in from the right (200 ms), holds 0.6 s, and the live screen pushes back in the new unit; a second toggle meanwhile switches back and holds again. `Flow` owns the unit and `Ui` saves it (settings key `ui/unit`), so it survives a power cycle. LVGL deletes each replaced screen itself, once a push has finished or been cut short.
 
 ## Production wiring
 
@@ -641,7 +651,7 @@ Each component's production file binds the concrete types (see `docs/architectur
 | `device_manager::start()` | `device_model::Device` in `device_manager.cpp`, built on first use | the battery channel as `power_manager::start()` left it; the settling time from Kconfig; thread priority 6 |
 | `measurement_manager::start()` | `Measurement` in `measurement_manager.cpp`, built on first use | `load_cell()`, `client()`, and the device ID as at boot; thread priority 2. Started only if the load cell did |
 | `power_manager::start( pmic_ready )` | `Power`, `Activity` and `Indicator` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks and idle power-off only if the PMIC started), `led()`, `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |
-| `ui_manager::start()` | the thread in `ui_manager.cpp`, and `Ui` built on first use in it; the fonts, icons and layout from `ui/lvgl` (`CONFIG_JKP_UI_ASSETS`) | the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: on the XIAO, the Sharp LS013B7DH03 (`sharp,ls0xx`) on SPIM22 (SCLK P1.03, SI P1.07, SCS P1.08, DISP P1.30, EXTCOMIN P1.29 at 60 Hz); on native_sim a dummy display (`zephyr,dummy-dc`), or an SDL window with `display_sim.conf` and `display_sim.overlay`; set to 1 bit per pixel (`PIXEL_FORMAT_MONO01`) before `lvgl_init()` (`CONFIG_LV_Z_AUTO_INIT=n`); thread priority 8 |
+| `ui_manager::start()` | the thread in `ui_manager.cpp`, and `Ui` built on first use in it; the fonts, icons and layout from `ui/lvgl` (`CONFIG_JKP_UI_ASSETS`) | settings key `ui/unit`; the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: on the XIAO, the Sharp LS013B7DH03 (`sharp,ls0xx`) on SPIM22 (SCLK P1.03, SI P1.07, SCS P1.08, DISP P1.30, EXTCOMIN P1.29 at 60 Hz); on native_sim a dummy display (`zephyr,dummy-dc`), or an SDL window with `display_sim.conf` and `display_sim.overlay`; set to 1 bit per pixel (`PIXEL_FORMAT_MONO01`) before `lvgl_init()` (`CONFIG_LV_Z_AUTO_INIT=n`); thread priority 8 |
 | none: `button_svc` registers itself (`INPUT_CALLBACK_DEFINE`) | a `gesture::Recognizer` in `button_svc.cpp`, on the system work queue | the devicetree `jkp,button` chosen input device: `gpio-keys` on an emulated GPIO on native_sim, or the SDL window's touch input with `display_sim.overlay` (a click is a press); on the XIAO, the nPM1300's SHPHLD (`jkp,npm13xx-shphld`), its events interrupting on P1.26 (the PMIC's GPIO1); timings from Kconfig (`CONFIG_APP_BUTTON_*_MS`) |
 | `led_svc::led()` | `Led` on three Zephyr LEDs (`led_dt_spec`) | devicetree aliases `status-led-red`, `-green`, `-blue`: the XIAO's RGB LED on PWM20 (pwm-leds, active low, 1 ms period; red P1.22, green P1.24, blue P1.23), or emulated GPIOs (gpio-leds) on native_sim |
 | `pmic_svc::pmic()` | `Pmic` on `hal::zephyr::Npm13xxCharger` and `RegulatorShipMode` | devicetree aliases `pmic-charger` and `pmic-regulators`: the XIAO's nPM1300 (bit-banged I2C on P1.18/P1.17), or the emulated chip on native_sim |

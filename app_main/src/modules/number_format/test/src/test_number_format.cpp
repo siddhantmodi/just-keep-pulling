@@ -11,6 +11,7 @@
 #include <string_view>
 
 using number_format::format;
+using number_format::symbol;
 using number_format::Unit;
 using namespace std::string_view_literals;
 
@@ -63,6 +64,12 @@ TEST( FormatTest, PoundsUseTheSameRule )
     EXPECT_EQ( format( 50.0F, Unit::lb ).view(), "110"sv );  // 110.23 lb: whole, though 50 kg isn't
     EXPECT_EQ( format( 150.0F, Unit::lb ).view(), "331"sv ); // capacity, 330.69 lb
     EXPECT_EQ( format( -0.3F, Unit::lb ).view(), "-0.7"sv ); // -0.66 lb
+}
+
+TEST( SymbolTest, KilogramsAndPounds )
+{
+    EXPECT_EQ( symbol( Unit::kg ), "kg"sv );
+    EXPECT_EQ( symbol( Unit::lb ), "lb"sv );
 }
 
 } // namespace

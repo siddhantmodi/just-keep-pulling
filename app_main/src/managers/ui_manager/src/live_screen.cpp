@@ -118,7 +118,7 @@ LiveScreen::~LiveScreen()
 void LiveScreen::set_unit( number_format::Unit unit )
 {
     unit_shown_ = unit;
-    lv_label_set_text( unit_, unit == number_format::Unit::kg ? "kg" : "lb" );
+    set_text( unit_, number_format::symbol( unit ) );
     show_value();
     show_peak();
 }

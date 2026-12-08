@@ -9,11 +9,19 @@
 
 #include "screens.hpp"
 
+#include <zephyr/logging/log.h>
+
 #include <algorithm>
+#include <cstdint>
+#include <fw/error.hpp>
+#include <fw/settings.hpp>
+
+LOG_MODULE_REGISTER( ui_manager, CONFIG_APP_UI_MANAGER_LOG_LEVEL );
 
 namespace ui_manager
 {
 
+using number_format::Unit;
 using ui_model::Screen;
 
 Ui::Ui() noexcept = default;
@@ -27,9 +35,13 @@ Ui::~Ui()
 
 void Ui::start()
 {
+    if( auto const lb = fw::settings::load<std::uint8_t>( unit_key ); lb && *lb == 1 ) {
+        flow_.set_unit( Unit::lb );
+    }
+
     blink_ = lv_timer_create( on_blink, blink_half_period_ms, this );
     lv_timer_pause( blink_ );
-    screens::intro( replace_screen() );
+    screens::intro( replace_screen( LV_SCREEN_LOAD_ANIM_NONE ) );
     shown_ = Screen::intro;
 }
 
@@ -41,7 +53,15 @@ void Ui::on_mode( device_model::Mode mode, std::chrono::milliseconds now )
 
 void Ui::on_action( device_model::Action action, std::chrono::milliseconds now )
 {
+    auto const unit = flow_.unit();
     flow_.on_action( action, now );
+    if( flow_.unit() != unit ) {
+        save_unit();
+        if( splash_ ) {
+            splash_->set_unit( flow_.unit() );
+        }
+    }
+
     show( now );
 }
 
@@ -132,16 +152,23 @@ void Ui::show( std::chrono::milliseconds now )
 {
     auto const screen = flow_.screen();
     if( screen != shown_ ) {
+        // The unit splash pushes in, then back out to the live screen.
+        auto const push = screen == Screen::unit_splash || ( screen == Screen::live && shown_ == Screen::unit_splash );
+        auto const anim = push ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_NONE;
         switch( screen ) {
         case Screen::live:
-            live_.emplace( replace_screen() );
+            live_.emplace( replace_screen( anim ) );
+            live_->set_unit( flow_.unit() );
             live_->set_value( kg_ );
             live_->set_peak( peak_kg_ );
             band_shown_.reset();
             break;
         case Screen::charging:
-            charging_.emplace( replace_screen() );
+            charging_.emplace( replace_screen( anim ) );
             charging_->set_percent( battery_.charged ? 100 : battery_.percent );
+            break;
+        case Screen::unit_splash:
+            splash_.emplace( replace_screen( anim ), flow_.unit() );
             break;
         default:
             return; // not drawn yet: the last screen stays
@@ -204,14 +231,22 @@ void Ui::show_status()
     }
 }
 
-lv_obj_t *Ui::replace_screen()
+void Ui::save_unit() const
 {
-    lv_obj_t *const previous = lv_screen_active();
+    std::uint8_t const lb = flow_.unit() == Unit::lb ? 1 : 0;
+    if( auto ret = fw::settings::save( unit_key, lb ); !ret ) {
+        LOG_ERR( "unit save failed: %d", fw::err::to_zephyr( ret.error() ) );
+    }
+}
+
+lv_obj_t *Ui::replace_screen( lv_screen_load_anim_t anim )
+{
     lv_obj_t *const screen = lv_obj_create( nullptr );
-    lv_screen_load( screen );
+    // LVGL deletes the previous screen once it's out, or at once if a push is cut short.
+    lv_screen_load_anim( screen, anim, anim == LV_SCREEN_LOAD_ANIM_NONE ? 0 : unit_push_ms, 0, true );
     live_.reset();
     charging_.reset();
-    lv_obj_delete( previous );
+    splash_.reset();
     return screen;
 }
 

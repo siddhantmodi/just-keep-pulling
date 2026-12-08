@@ -9,5 +9,6 @@ target_sources(app PRIVATE
     src/status_bar.cpp
     src/ui.cpp
     src/ui_manager.cpp
+    src/unit_splash_screen.cpp
     src/widgets.cpp
 )

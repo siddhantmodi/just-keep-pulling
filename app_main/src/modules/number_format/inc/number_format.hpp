@@ -43,4 +43,7 @@ private:
 /** @brief A force measured in kg, written in the unit shown: e.g. "42.3", "100", "-0.3", "-12". */
 [[nodiscard]] Text format( float kg, Unit unit ) noexcept;
 
+/** @brief "kg" or "lb". */
+[[nodiscard]] std::string_view symbol( Unit unit ) noexcept;
+
 } // namespace number_format

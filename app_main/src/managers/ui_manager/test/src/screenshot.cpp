@@ -117,9 +117,8 @@ void Screenshot::SetUp()
         lv_display_set_flush_cb( display, flush );
     }
 
-    lv_obj_t *const previous = lv_screen_active();
-    lv_screen_load( lv_obj_create( nullptr ) );
-    lv_obj_delete( previous );
+    // LVGL deletes the previous screen, even one a test left mid-push.
+    lv_screen_load_anim( lv_obj_create( nullptr ), LV_SCREEN_LOAD_ANIM_NONE, 0, 0, true );
 }
 
 lv_obj_t *Screenshot::screen()

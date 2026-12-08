@@ -10,6 +10,7 @@
 #include "ui.hpp"
 
 #include <chrono>
+#include <fw/settings.hpp>
 #include <gtest/gtest.h>
 
 using device_model::Action;
@@ -27,6 +28,8 @@ class UiTest : public Screenshot
 protected:
     void SetUp() override
     {
+        ASSERT_TRUE( fw::settings::init() );
+        (void)fw::settings::erase( ui_manager::unit_key );
         Screenshot::SetUp();
         ui_.start();
     }
@@ -193,6 +196,75 @@ TEST_F( UiTest, ANewPullStopsTheCountdown )
     ui_.on_force( 42.3F, 58.6F );
     advance( 250ms );
     EXPECT_TRUE( matches( "02_live" ) );
+}
+
+TEST_F( UiTest, ADoublePressPushesTheUnitSplash )
+{
+    go_live();
+    ui_.on_action( Action::toggle_unit, now() );
+    pass( 200ms );
+    EXPECT_TRUE( matches( "unit_change_lb" ) );
+}
+
+TEST_F( UiTest, TheLiveScreenComesBackInTheNewUnit )
+{
+    go_live( 1.0F, 0.0F );
+    ui_.on_action( Action::toggle_unit, now() );
+    pass( 500ms );
+    ui_.on_force( 42.3F, 58.6F );
+    pass( 300ms );
+    pass( 200ms );
+    EXPECT_TRUE( matches( "live_lb" ) );
+}
+
+TEST_F( UiTest, ASecondDoublePressDuringTheSplashSwitchesBack )
+{
+    go_live();
+    ui_.on_action( Action::toggle_unit, now() );
+    pass( 500ms );
+    ui_.on_action( Action::toggle_unit, now() );
+    advance( 0ms );
+    EXPECT_TRUE( matches( "unit_change_kg" ) );
+
+    pass( 800ms );
+    pass( 200ms );
+    EXPECT_TRUE( matches( "02_live" ) );
+}
+
+TEST_F( UiTest, TheUnitSurvivesARestart )
+{
+    go_live();
+    ui_.on_action( Action::toggle_unit, now() );
+    pass( 200ms );
+
+    ui_manager::Ui restarted;
+    restarted.start();
+    restarted.on_ble( true );
+    restarted.on_battery( on_battery );
+    restarted.on_mode( Mode::normal, now() );
+    restarted.on_force( 42.3F, 58.6F );
+    EXPECT_TRUE( matches( "live_lb" ) );
+}
+
+TEST_F( UiTest, PluggingInDuringThePushShowsCharging )
+{
+    go_live();
+    ui_.on_action( Action::toggle_unit, now() );
+    pass( 100ms );
+    ui_.on_battery( { .percent = 73, .external_power = true, .charged = false } );
+    ui_.on_mode( Mode::charging, now() );
+    advance( 0ms );
+    EXPECT_TRUE( matches( "17_charging" ) );
+}
+
+TEST_F( UiTest, PluggingInAsThePushStartsShowsCharging )
+{
+    go_live();
+    ui_.on_action( Action::toggle_unit, now() );
+    ui_.on_battery( { .percent = 73, .external_power = true, .charged = false } );
+    ui_.on_mode( Mode::charging, now() );
+    advance( 0ms );
+    EXPECT_TRUE( matches( "17_charging" ) );
 }
 
 TEST_F( UiTest, BluetoothBlinksWhileAdvertising )
