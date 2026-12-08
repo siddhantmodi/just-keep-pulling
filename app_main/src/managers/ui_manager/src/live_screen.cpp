@@ -52,6 +52,8 @@ void hide_band_obj( lv_anim_t *anim )
 
 void slide( lv_obj_t *band, std::int32_t to, lv_anim_path_cb_t path, lv_anim_completed_cb_t completed )
 {
+    // Until a new screen is laid out, the band reads y 0.
+    lv_obj_update_layout( band );
     lv_anim_t anim;
     lv_anim_init( &anim );
     lv_anim_set_var( &anim, band );
