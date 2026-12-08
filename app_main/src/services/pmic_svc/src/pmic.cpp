@@ -53,4 +53,14 @@ fw::Result<> Pmic::ship_mode()
     return ret;
 }
 
+fw::Result<> Pmic::watch_external_power( void ( *on_change )() )
+{
+    auto ret = charger_.watch_external_power( on_change );
+    if( !ret ) {
+        LOG_WRN( "USB changes not watched: %d", fw::err::to_zephyr( ret.error() ) );
+    }
+
+    return ret;
+}
+
 } // namespace pmic_svc

@@ -217,6 +217,42 @@ TEST_F( ShutdownTest, StaysOnIfUsbComesWhileDisconnecting )
     EXPECT_FALSE( shutdown_.active() );
 }
 
+TEST_F( ShutdownTest, StopsAtOnceWhenUsbComesDuringTheGrace )
+{
+    shutdown_.start( PowerStatus::battery_low );
+    static_cast<void>( published_power_states() );
+
+    shutdown_.on_external_power( false );
+    EXPECT_TRUE( shutdown_.active() );
+
+    shutdown_.on_external_power( true );
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::on } );
+    EXPECT_FALSE( shutdown_.active() );
+}
+
+TEST_F( ShutdownTest, StopsAtOnceWhenUsbComesWhileDisconnecting )
+{
+    start_disconnecting();
+    static_cast<void>( published_power_states() );
+
+    shutdown_.on_external_power( true );
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::on } );
+    EXPECT_FALSE( shutdown_.active() );
+}
+
+TEST_F( ShutdownTest, UsbAfterShipModeLeavesItToTheCheck )
+{
+    shutdown_.start( PowerStatus::powering_off );
+    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( std::unexpected( std::errc::not_connected ) ) );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
+    ASSERT_TRUE( shutdown_.check() );
+    static_cast<void>( published_power_states() );
+
+    shutdown_.on_external_power( true );
+    EXPECT_TRUE( published_power_states().empty() );
+    EXPECT_EQ( shutdown_.next_check(), ship_mode_timeout );
+}
+
 TEST_F( ShutdownTest, PowersOffIfUsbCannotBeRead )
 {
     shutdown_.start( PowerStatus::powering_off );

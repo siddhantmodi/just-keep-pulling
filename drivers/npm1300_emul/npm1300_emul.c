@@ -8,8 +8,9 @@
  * effect: starting an ADC measurement fills the result registers, the
  * ship mode task is recorded unless VBUS is present (and can end the
  * simulation), and the event registers set, clear and enable events, which
- * drive host-int-gpios (an emulated GPIO) as the GPOIRQ pin would. The
- * chosen jkp,usb-key input device, if any, plugs USB in or out at each press.
+ * drive host-int-gpios (an emulated GPIO) as the GPOIRQ pin would. Changing
+ * USB or SHPHLD latches its events. The chosen jkp,usb-key input device, if
+ * any, plugs USB in or out at each press.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -44,6 +45,9 @@ LOG_MODULE_REGISTER( npm1300_emul, CONFIG_JKP_NPM1300_EMUL_LOG_LEVEL );
 #define EVENT_GROUP_SHPHLD   4U
 #define SHPHLD_EVENT_PRESS   0x01U
 #define SHPHLD_EVENT_RELEASE 0x02U
+#define EVENT_GROUP_VBUS     5U
+#define VBUS_EVENT_DETECTED  0x01U
+#define VBUS_EVENT_REMOVED   0x02U
 
 #define VBUS_BASE           0x02U
 #define VBUS_OFFSET_STATUS  0x07U
@@ -296,11 +300,18 @@ void npm1300_emul_set_vbus( const struct emul *target, bool present )
 {
     struct npm1300_emul_data *data = target->data;
 
+    k_mutex_lock( &data->line_lock, K_FOREVER );
     K_SPINLOCK( &data->lock )
     {
+        if( data->vbus != present ) {
+            write_event_register( data, MAIN_OFFSET_EVENTS + EVENT_GROUP_VBUS * 4U, present ? VBUS_EVENT_DETECTED : VBUS_EVENT_REMOVED );
+        }
+
         data->vbus = present;
         update_status( data );
     }
+    update_line( target );
+    k_mutex_unlock( &data->line_lock );
 }
 
 void npm1300_emul_shphld( const struct emul *target, bool pressed )

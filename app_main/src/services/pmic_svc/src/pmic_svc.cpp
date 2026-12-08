@@ -18,7 +18,7 @@
 namespace
 {
 
-constinit hal::zephyr::Npm13xxCharger charger{ DEVICE_DT_GET( DT_ALIAS( pmic_charger ) ) };
+constinit hal::zephyr::Npm13xxCharger charger{ DEVICE_DT_GET( DT_ALIAS( pmic_charger ) ), DEVICE_DT_GET( DT_PARENT( DT_ALIAS( pmic_charger ) ) ) };
 constinit hal::zephyr::RegulatorShipMode ship_mode{ DEVICE_DT_GET( DT_ALIAS( pmic_regulators ) ) };
 constinit pmic_svc::Pmic instance{ charger, ship_mode };
 

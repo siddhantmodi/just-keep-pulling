@@ -19,6 +19,10 @@ namespace
 
 using testing::Return;
 
+void on_usb_change()
+{
+}
+
 class PmicTest : public testing::Test
 {
 protected:
@@ -63,6 +67,12 @@ TEST_F( PmicTest, ReportsAFailedRead )
 {
     EXPECT_CALL( charger_, read() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
     EXPECT_EQ( pmic_.read_battery().error(), std::errc::io_error );
+}
+
+TEST_F( PmicTest, WatchesUsbThroughTheCharger )
+{
+    EXPECT_CALL( charger_, watch_external_power( on_usb_change ) ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_TRUE( pmic_.watch_external_power( on_usb_change ) );
 }
 
 TEST_F( PmicTest, ShipModePowersOff )

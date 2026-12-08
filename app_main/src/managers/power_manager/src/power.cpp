@@ -20,26 +20,22 @@ LOG_MODULE_REGISTER( power_manager, CONFIG_APP_POWER_MANAGER_LOG_LEVEL );
 namespace power_manager
 {
 
-fw::Result<> Power::check()
+fw::Result<> Power::check( std::chrono::milliseconds now )
 {
-    if( checked_ ) {
-        since_reading_ += next_check_;
-    }
-
-    checked_ = true;
     auto status = pmic_.read_battery();
     if( !status ) {
         monitor();
         return std::unexpected( status.error() );
     }
 
-    if( auto level = gauge_.update( *status, since_reading_ ); level ) {
+    auto const elapsed = last_reading_ ? now - *last_reading_ : std::chrono::milliseconds{ 0 };
+    last_reading_ = now;
+    if( auto level = gauge_.update( *status, elapsed ); level ) {
         percent_ = *level;
     } else {
         LOG_WRN( "fuel gauge update failed: %d", fw::err::to_zephyr( level.error() ) );
     }
 
-    since_reading_ = std::chrono::milliseconds{ 0 };
     // Parsed by scripts/battery_log.py.
     LOG_DBG( "battery %u %%, %u mV, %d uA, %d mC, charge %u, usb %u", percent_, static_cast<unsigned>( status->millivolts ),
              static_cast<int>( status->microamps ), static_cast<int>( status->die_millicelsius ), static_cast<unsigned>( status->charge ),

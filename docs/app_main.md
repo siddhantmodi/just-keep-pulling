@@ -51,7 +51,7 @@ classDiagram
     namespace power_manager {
         class Power {
             <<manager thread: battery>>
-            +check() Result
+            +check(now) Result
             +next_check() milliseconds
             is_low(BatteryStatus) bool
         }
@@ -90,10 +90,11 @@ classDiagram
             <<manager thread: powering off>>
             +start(PowerStatus)
             +on_client_connection(bool)
+            +on_external_power(bool)
             +check() Result
             +next_check() optional~milliseconds~
             +active() bool
-            grace, disconnect, ship mode; stays on USB; still running is a failure
+            grace, disconnect, ship mode; stops on USB; still running is a failure
         }
     }
 
@@ -268,6 +269,7 @@ classDiagram
             +init() Result
             +read_battery() Result~BatteryStatus~
             +ship_mode() Result
+            +watch_external_power(on_change) Result
         }
         class Pmic
     }
@@ -443,6 +445,7 @@ classDiagram
             <<interface>>
             +init() Result
             +read() Result~BatteryStatus~
+            +watch_external_power(on_change) Result
         }
         class BatteryStatus {
             +uint32 millivolts
@@ -471,6 +474,7 @@ classDiagram
         class Npm13xxCharger {
             <<hal::zephyr>>
             Zephyr nPM13xx charger sensor
+            USB events from the MFD's callbacks
         }
         class RegulatorShipMode {
             <<hal::zephyr>>
@@ -559,6 +563,7 @@ classDiagram
     Measurement --> SampleStats : stats_
     Measurement ..> battery : reads for 0x6F, 0x77
     Power --> IPmic : pmic_
+    IPmic ..> Power : USB came or went, read in 0.1 s, queue
     Power --> IClient : low-power warning
     Power ..> battery : publishes
     Power --> Shutdown : starts, battery_low
@@ -654,13 +659,13 @@ The measurement manager's thread takes `Event`s off its queue (fed by a zbus lis
 
 It runs every tare: the client's tare command, and the device's `tare` action (a single press, the boot tare, unplugging USB). A tare samples at the configured rate if nothing else is sampling, and feeds every sample to a `tare::Search` until the reading holds within 20 g (`tare_steady_kg`, to tune on hardware) for 200 ms, then zeroes the load cell at the mean code (`ILoadCell::set_zero`). Readings keep flowing against the old zero meanwhile. With no steady reading within 2 s, the zero and the peak are unchanged. It publishes `channels::tare_state`: `running`, then `tared` or `failed`; a tare during a tare is ignored, a calibration point cancels one (`failed`), and a client disconnecting doesn't. The client isn't told: it sees the readings drop to zero.
 
-The power manager's thread reads the battery every 5 s (its timer posts an `Event`), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes and before ship mode, and resumed at boot, so a reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and `Shutdown` powers off (below), saying `battery_low`. It is the only caller of `IPmic`.
+The power manager's thread reads the battery every 5 s (its timer posts an `Event`), and 0.1 s after the PMIC says USB came or went (its interrupt line, through Zephyr's MFD driver: one reading for a bouncing connector), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes and before ship mode, and resumed at boot, so a reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and `Shutdown` powers off (below), saying `battery_low`. It is the only caller of `IPmic`.
 
 The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls and button gestures reset it. The measurement manager publishes a pull (`channels::pull`) while its `pull_tracker` sees one (from above 2 kg until below 1 kg for 300 ms), at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. 10 s before 5 minutes idle (10 with a client connected), `channels::power_state` says `auto_off_warning`, and activity in those 10 s cancels it (`on`). At the timeout, or on the device manager's `power_off` (a long press, 3 s), `Shutdown` powers off, saying `powering_off`. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
 
 The device manager's thread runs `device_model::Device`: the device's mode and what the button's gestures do, with or without a display. A zbus listener copies button gestures, USB from the battery readings, whether a calibration point is being measured, whether a tare is running and the power manager's state into its queue, and a timer fires at the model's deadline. It publishes the mode on `channels::device_mode` when it changes, and each action on `channels::device_action`: the measurement manager runs `tare`, the UI takes `toggle_unit` and the hold, and the power manager acts on `power_off`. It boots for 1.2 s while the load cell settles, then asks for the boot tare, or charges if USB is connected; `start()` reads the battery channel the power manager has just filled, so it knows. Gestures do nothing while booting, charging, updating, calibrating, during the auto-off warning (so the press that cancels it doesn't tare) or powering off, and double and long presses wait for a running tare.
 
-`Shutdown` powers off: it says why on `channels::power_state`, waits for the display's last screens (`power_off_grace`, 0.6 s, or `battery_low_grace`, 3.1 s), disconnects the client, and on the disconnection (or 2 s without one) saves the gauge and puts the PMIC in ship mode; the button (SHPHLD) or USB power starts the device again from reset. The PMIC holds off ship mode while on USB, so before disconnecting and before ship mode it reads the PMIC, and on USB it stops and says `on`. If ship mode fails, or the device is still running 1 s later, it says `power_off_failed`. Either way the device manager goes back to normal (or charging, once the next battery reading shows USB), and inactivity counts from zero again. Its own one-shot timer runs each step's wait.
+`Shutdown` powers off: it says why on `channels::power_state`, waits for the display's last screens (`power_off_grace`, 0.6 s, or `battery_low_grace`, 3.1 s), disconnects the client, and on the disconnection (or 2 s without one) saves the gauge and puts the PMIC in ship mode; the button (SHPHLD) or USB power starts the device again from reset. The PMIC holds off ship mode while on USB, so USB coming first stops it, and it says `on`: at the reading USB brings, and, in case that comes late, by reading the PMIC itself before disconnecting and before ship mode. If ship mode fails, or the device is still running 1 s later, it says `power_off_failed`. Either way the device manager goes back to normal (or charging), and inactivity counts from zero again. Its own one-shot timer runs each step's wait.
 
 It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 

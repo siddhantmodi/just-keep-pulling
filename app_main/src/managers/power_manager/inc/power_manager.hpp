@@ -2,11 +2,12 @@
  * @file power_manager.hpp
  * @brief Power manager public API.
  *
- * The power manager thread reads the battery every 5 s and publishes it on
- * channels::battery. A low battery (3.3 V or less, not charging and no USB
- * power, confirmed by a second reading) is announced to the client with the
- * Progressor low-power warning and on channels::power_state, then the PMIC
- * enters ship mode, as Crimpdeq sleeps. It is the only caller of pmic_svc.
+ * The power manager thread reads the battery every 5 s, and as USB comes or
+ * goes, and publishes it on channels::battery. A low battery (3.3 V or less,
+ * not charging and no USB power, confirmed by a second reading) is announced
+ * to the client with the Progressor low-power warning and on
+ * channels::power_state, then the PMIC enters ship mode, as Crimpdeq sleeps.
+ * It is the only caller of pmic_svc.
  *
  * It also tracks inactivity (commands, configuration requests, connections,
  * a measurement starting or stopping, pulls during a measurement and button

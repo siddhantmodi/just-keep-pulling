@@ -24,6 +24,7 @@ struct Event {
         battery_check,     // battery timer
         activity_check,    // activity timer
         shutdown_check,    // shutdown timer
+        usb,               // the PMIC saw USB come or go
         command,           // the client wrote a command (opcode)
         configuration,     // the client wrote a configuration request (calibration, sample rate)
         ble,               // a client connected or disconnected (active)

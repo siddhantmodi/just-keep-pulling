@@ -31,7 +31,7 @@ void npm1300_emul_set_charging( const struct emul *target, bool charging );
 /** @brief Whether the charger reports the charge complete. */
 void npm1300_emul_set_charge_complete( const struct emul *target, bool complete );
 
-/** @brief Whether USB (VBUS) power is present. */
+/** @brief Whether USB (VBUS) power is present; a change latches the VBUS detected or removed event. */
 void npm1300_emul_set_vbus( const struct emul *target, bool present );
 
 /**

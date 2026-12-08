@@ -21,6 +21,19 @@ namespace
 {
 
 const emul *const pmic = EMUL_DT_GET( DT_NODELABEL( pmic ) );
+
+// Long enough for the MFD's work to run.
+constexpr k_timeout_t delivery = K_MSEC( 50 );
+
+K_SEM_DEFINE( usb_changes, 0, 1 );
+
+void on_usb_change()
+{
+    k_sem_give( &usb_changes );
+}
+
+// Static, as in the app: the MFD keeps calling it after the test.
+constinit hal::zephyr::Npm13xxCharger watched{ DEVICE_DT_GET( DT_NODELABEL( pmic_charger ) ), DEVICE_DT_GET( DT_NODELABEL( pmic ) ) };
 const gpio_dt_spec usb_key = GPIO_DT_SPEC_GET( DT_NODELABEL( usb_key_pin ), gpios );
 
 /** @brief Press and release the USB key, waiting out gpio-keys' debounce each time. */
@@ -43,7 +56,7 @@ protected:
         npm1300_emul_set_vbus( pmic, false );
     }
 
-    hal::zephyr::Npm13xxCharger charger_{ DEVICE_DT_GET( DT_NODELABEL( pmic_charger ) ) };
+    hal::zephyr::Npm13xxCharger charger_{ DEVICE_DT_GET( DT_NODELABEL( pmic_charger ) ), DEVICE_DT_GET( DT_NODELABEL( pmic ) ) };
     hal::zephyr::RegulatorShipMode ship_mode_{ DEVICE_DT_GET( DT_NODELABEL( pmic_regulators ) ) };
 };
 
@@ -98,6 +111,17 @@ TEST_F( Npm13xxTest, UsbPowerWithoutChargingIsNotCharging )
     ASSERT_TRUE( status );
     EXPECT_FALSE( status->charging() );
     EXPECT_TRUE( status->external_power );
+}
+
+TEST_F( Npm13xxTest, ReportsUsbComingAndGoing )
+{
+    ASSERT_TRUE( watched.watch_external_power( on_usb_change ) );
+
+    npm1300_emul_set_vbus( pmic, true );
+    EXPECT_EQ( k_sem_take( &usb_changes, delivery ), 0 );
+
+    npm1300_emul_set_vbus( pmic, false );
+    EXPECT_EQ( k_sem_take( &usb_changes, delivery ), 0 );
 }
 
 TEST_F( Npm13xxTest, TheUsbKeyPlugsUsbInAndOut )

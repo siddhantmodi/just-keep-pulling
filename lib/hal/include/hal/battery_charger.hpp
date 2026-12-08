@@ -51,6 +51,12 @@ public:
     /** @brief Measure the battery and read the charger's state. */
     [[nodiscard]] virtual fw::Result<BatteryStatus> read() = 0;
 
+    /**
+     * @brief Call @p on_change, from another thread, whenever external power
+     *        comes or goes; read() tells which. Call once.
+     */
+    [[nodiscard]] virtual fw::Result<> watch_external_power( void ( *on_change )() ) = 0;
+
 protected:
     // Never deleted through the interface: objects are static.
     ~IBatteryCharger() = default;

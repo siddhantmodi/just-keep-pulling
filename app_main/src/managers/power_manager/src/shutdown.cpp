@@ -44,6 +44,13 @@ void Shutdown::on_client_connection( bool connected )
     }
 }
 
+void Shutdown::on_external_power( bool present )
+{
+    if( present && ( state_ == State::grace || state_ == State::disconnecting ) ) {
+        stay_on();
+    }
+}
+
 fw::Result<> Shutdown::check()
 {
     switch( state_ ) {
@@ -97,10 +104,15 @@ bool Shutdown::stop_on_usb()
         return false;
     }
 
+    stay_on();
+    return true;
+}
+
+void Shutdown::stay_on()
+{
     LOG_INF( "on USB: staying on" );
     state_ = State::idle;
     publish( channels::PowerStatus::on );
-    return true;
 }
 
 fw::Result<> Shutdown::ship_mode()

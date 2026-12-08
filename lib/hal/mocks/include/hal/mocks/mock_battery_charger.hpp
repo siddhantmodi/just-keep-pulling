@@ -20,6 +20,7 @@ class MockBatteryCharger : public IBatteryCharger
 public:
     MOCK_METHOD( fw::Result<>, init, (), ( override ) );
     MOCK_METHOD( fw::Result<BatteryStatus>, read, (), ( override ) );
+    MOCK_METHOD( fw::Result<>, watch_external_power, ( void ( *on_change )() ), ( override ) );
 };
 
 } // namespace hal::mocks

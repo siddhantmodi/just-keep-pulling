@@ -28,6 +28,7 @@ public:
     [[nodiscard]] fw::Result<> init() override;
     [[nodiscard]] fw::Result<hal::BatteryStatus> read_battery() override;
     [[nodiscard]] fw::Result<> ship_mode() override;
+    [[nodiscard]] fw::Result<> watch_external_power( void ( *on_change )() ) override;
 
 private:
     hal::IBatteryCharger &charger_;

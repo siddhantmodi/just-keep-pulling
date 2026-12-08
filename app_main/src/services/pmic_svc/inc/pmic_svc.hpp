@@ -32,6 +32,12 @@ public:
      */
     [[nodiscard]] virtual fw::Result<> ship_mode() = 0;
 
+    /**
+     * @brief Call @p on_change, from another thread, whenever USB power comes
+     *        or goes; read_battery() tells which. Call once.
+     */
+    [[nodiscard]] virtual fw::Result<> watch_external_power( void ( *on_change )() ) = 0;
+
 protected:
     // Never deleted through the interface: objects are static.
     ~IPmic() = default;

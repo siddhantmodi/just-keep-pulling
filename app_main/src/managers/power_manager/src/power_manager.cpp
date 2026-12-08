@@ -1,10 +1,11 @@
 /**
  * @file power_manager.cpp
- * @brief The power manager's plumbing: timers and a zbus listener feeding its
- *        event queue, and the thread that hands events to power_manager::Power
- *        (battery), power_manager::Activity (inactivity) and
- *        power_manager::Shutdown, which both start. The fuel gauge is Nordic's
- *        library where it is built, else the voltage curve (native_sim).
+ * @brief The power manager's plumbing: timers, a zbus listener and the PMIC's
+ *        USB callback feeding its event queue, and the thread that hands
+ *        events to power_manager::Power (battery), power_manager::Activity
+ *        (inactivity) and power_manager::Shutdown, which both start. The fuel
+ *        gauge is Nordic's library where it is built, else the voltage curve
+ *        (native_sim).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -93,6 +94,14 @@ constinit fw::QueueRef<Event> events{ power_manager_events_msgq };
 constinit std::atomic<std::uint32_t> dropped_events{ 0 };
 constinit bool pmic_started{ false }; // set by start() before the thread runs
 
+/** @brief From USB coming or going to the battery reading: one reading for a bouncing connector. */
+constexpr std::chrono::milliseconds usb_settle{ 100 };
+
+std::chrono::milliseconds now()
+{
+    return std::chrono::milliseconds{ k_uptime_get() };
+}
+
 /** @brief Queue @p event without waiting: from timers (interrupt context) and zbus listeners. */
 void post( const Event &event )
 {
@@ -114,6 +123,11 @@ void on_activity_timer( k_timer * /*timer*/ )
 void on_shutdown_timer( k_timer * /*timer*/ )
 {
     post( Event::of( Event::Type::shutdown_check ) );
+}
+
+void on_usb_change()
+{
+    post( Event::of( Event::Type::usb ) );
 }
 
 /**
@@ -180,10 +194,13 @@ fw::Result<> handle( const Event &event )
     switch( event.type ) {
     case Event::Type::battery_check:
     {
-        auto ret = power().check();
+        auto ret = power().check( now() );
         schedule_battery_check();
         return ret;
     }
+    case Event::Type::usb:
+        k_timer_start( &power_manager_battery_timer, K_MSEC( usb_settle.count() ), K_NO_WAIT );
+        return {};
     case Event::Type::activity_check:
         activity().check();
         return {};
@@ -207,6 +224,7 @@ fw::Result<> handle( const Event &event )
         return {};
     case Event::Type::battery:
         activity().on_external_power( event.reading.external_power );
+        shutdown().on_external_power( event.reading.external_power );
         return indicator().on_battery( event.reading.percent );
     case Event::Type::button:
         activity().on_button();
@@ -235,7 +253,7 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
             LOG_ERR( "event %u failed: %d", static_cast<unsigned>( event->type ), fw::err::to_zephyr( ret.error() ) );
         }
 
-        // Outside its own checks, a shutdown moves on only by changing its wait: starting, or the disconnection.
+        // Outside its own checks, a shutdown moves on only by changing its wait: starting, the disconnection or USB.
         if( event->type == Event::Type::shutdown_check || shutdown().next_check() != shutdown_due ) {
             schedule_shutdown_check();
         }
@@ -268,8 +286,12 @@ fw::Result<> start( bool pmic_ready )
     fw::Result<> first{};
     pmic_started = pmic_ready;
     if( pmic_ready ) {
-        first = power().check();
+        first = power().check( now() );
         schedule_battery_check();
+        if( auto ret = pmic_svc::pmic().watch_external_power( on_usb_change ); !ret ) {
+            LOG_WRN( "USB seen at the battery readings only" );
+        }
+
         auto const interval = K_SECONDS( activity_check_interval.count() );
         k_timer_start( &power_manager_activity_timer, interval, interval );
     }

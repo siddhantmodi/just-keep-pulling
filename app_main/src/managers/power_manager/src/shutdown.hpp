@@ -4,10 +4,10 @@
  *
  * Publishes why, waits the grace for the display's last screens, disconnects
  * the client, saves the fuel gauge and enters the PMIC's ship mode, left by
- * the button or USB. The PMIC holds off ship mode while on USB, so on USB it
- * stops and publishes on. If ship mode fails, or the device is still running
- * a moment later, it publishes power_off_failed: the device is still on. The
- * manager thread calls check() at next_check().
+ * the button or USB. The PMIC holds off ship mode while on USB, so USB coming
+ * first stops it, and it publishes on. If ship mode fails, or the device is
+ * still running a moment later, it publishes power_off_failed: the device is
+ * still on. The manager thread calls check() at next_check().
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -51,6 +51,9 @@ public:
     /** @brief The client closing the link: ship mode at once. */
     void on_client_connection( bool connected );
 
+    /** @brief USB coming before ship mode: stop. */
+    void on_external_power( bool present );
+
     /** @brief Take the next step. Fails if ship mode fails. */
     [[nodiscard]] fw::Result<> check();
 
@@ -67,8 +70,9 @@ private:
         confirming, // ship mode entered: still running at the next check, it failed
     };
 
-    /** @brief On USB, stop and publish on. */
+    /** @brief Read the PMIC: on USB, stop. */
     [[nodiscard]] bool stop_on_usb();
+    void stay_on();
     fw::Result<> ship_mode();
     void fail();
 

@@ -62,13 +62,21 @@ protected:
         static_cast<void>( published_power_states() ); // from earlier tests
     }
 
+    /** @brief Check on time, as the battery timer would. */
+    fw::Result<> check()
+    {
+        auto ret = power_.check( now_ );
+        now_ += power_.next_check();
+        return ret;
+    }
+
     /** @brief Two low readings: confirmed. */
     void confirm_low()
     {
         battery_reads( low );
         EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
-        ASSERT_TRUE( power_.check() );
-        ASSERT_TRUE( power_.check() );
+        ASSERT_TRUE( check() );
+        ASSERT_TRUE( check() );
     }
 
     StrictMock<pmic_svc::MockPmic> pmic_;
@@ -78,6 +86,7 @@ protected:
     power_manager::Shutdown shutdown_{ pmic_, client_, gauge_ };
     power_manager::Power power_{ pmic_, client_, gauge_, shutdown_ };
     std::vector<std::vector<std::uint8_t>> sent_;
+    std::chrono::milliseconds now_{ 0 };
 };
 
 TEST( IsLow, AtOrBelowTheThresholdOnBatteryAlone )
@@ -98,7 +107,7 @@ TEST_F( PowerTest, PublishesEachReading )
 {
     EXPECT_CALL( pmic_, read_battery() ).WillOnce( Return( healthy ) );
 
-    ASSERT_TRUE( power_.check() );
+    ASSERT_TRUE( check() );
 
     auto published = channels::battery.read( K_NO_WAIT );
     ASSERT_TRUE( published );
@@ -119,10 +128,22 @@ TEST_F( PowerTest, GivesTheGaugeTheTimeSinceTheLastReading )
     EXPECT_CALL( fuel_, update( _, std::chrono::milliseconds{ power_manager::check_interval } ) );
     EXPECT_CALL( fuel_, update( _, 2 * power_manager::check_interval ) ); // across the failed read
 
-    ASSERT_TRUE( power_.check() );
-    ASSERT_TRUE( power_.check() );
-    ASSERT_FALSE( power_.check() );
-    ASSERT_TRUE( power_.check() );
+    ASSERT_TRUE( check() );
+    ASSERT_TRUE( check() );
+    ASSERT_FALSE( check() );
+    ASSERT_TRUE( check() );
+}
+
+TEST_F( PowerTest, AnEarlyReadingGivesTheGaugeTheRealTime )
+{
+    battery_reads( healthy );
+    EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
+    testing::InSequence const in_order;
+    EXPECT_CALL( fuel_, update( _, 0ms ) );
+    EXPECT_CALL( fuel_, update( _, 1'200ms ) );
+
+    ASSERT_TRUE( power_.check( 0ms ) );
+    ASSERT_TRUE( power_.check( 1'200ms ) ); // USB came
 }
 
 TEST_F( PowerTest, KeepsTheLastLevelWhenTheGaugeFails )
@@ -131,8 +152,8 @@ TEST_F( PowerTest, KeepsTheLastLevelWhenTheGaugeFails )
     EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
     EXPECT_CALL( fuel_, update( _, _ ) ).WillOnce( Return( 72.0F ) ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
 
-    ASSERT_TRUE( power_.check() );
-    ASSERT_TRUE( power_.check() );
+    ASSERT_TRUE( check() );
+    ASSERT_TRUE( check() );
 
     auto published = channels::battery.read( K_NO_WAIT );
     ASSERT_TRUE( published );
@@ -143,7 +164,7 @@ TEST_F( PowerTest, AFailedReadIsRetriedAtTheNextInterval )
 {
     EXPECT_CALL( pmic_, read_battery() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
 
-    EXPECT_EQ( power_.check(), std::unexpected( std::errc::io_error ) );
+    EXPECT_EQ( check(), std::unexpected( std::errc::io_error ) );
     EXPECT_EQ( power_.next_check(), power_manager::check_interval );
 }
 
@@ -151,7 +172,7 @@ TEST_F( PowerTest, ALowReadingIsConfirmedSoon )
 {
     EXPECT_CALL( pmic_, read_battery() ).WillOnce( Return( low ) );
 
-    ASSERT_TRUE( power_.check() );
+    ASSERT_TRUE( check() );
 
     EXPECT_EQ( power_.next_check(), power_manager::confirm_delay );
     EXPECT_TRUE( sent_.empty() );
@@ -162,12 +183,12 @@ TEST_F( PowerTest, ARecoveredReadingCancelsTheConfirmation )
 {
     EXPECT_CALL( pmic_, read_battery() ).WillOnce( Return( low ) ).WillOnce( Return( healthy ) ).WillOnce( Return( healthy ) );
 
-    ASSERT_TRUE( power_.check() );
-    ASSERT_TRUE( power_.check() );
+    ASSERT_TRUE( check() );
+    ASSERT_TRUE( check() );
     EXPECT_EQ( power_.next_check(), power_manager::check_interval );
     EXPECT_TRUE( sent_.empty() );
 
-    ASSERT_TRUE( power_.check() ); // no ship mode: StrictMock would fail
+    ASSERT_TRUE( check() ); // no ship mode: StrictMock would fail
 }
 
 TEST_F( PowerTest, AConfirmedLowBatteryWarnsTheClientAndPowersOff )
@@ -200,9 +221,9 @@ TEST_F( PowerTest, TriesAgainAfterAFailedPowerOff )
 
     // Confirmed again before powering off.
     EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
-    ASSERT_TRUE( power_.check() );
+    ASSERT_TRUE( check() );
     EXPECT_FALSE( shutdown_.active() );
-    ASSERT_TRUE( power_.check() );
+    ASSERT_TRUE( check() );
     EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::battery_low } );
 }
 
@@ -212,7 +233,7 @@ TEST_F( PowerTest, ChargingNeverPowersOff )
     EXPECT_CALL( pmic_, read_battery() ).Times( 3 );
 
     for( int i = 0; i < 3; ++i ) {
-        ASSERT_TRUE( power_.check() );
+        ASSERT_TRUE( check() );
         EXPECT_EQ( power_.next_check(), power_manager::check_interval );
     }
 

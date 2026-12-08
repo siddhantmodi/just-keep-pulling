@@ -3,7 +3,8 @@
  * @brief power_manager::Power: the battery side of the power manager's logic, with no thread or timer of its own.
  *
  * The manager thread (power_manager.cpp) calls check() when its battery timer
- * fires, then sets the timer to next_check(). Tests call check() directly.
+ * fires, then sets the timer to next_check(); USB coming or going fires it
+ * early. Tests call check() directly.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <fw/error.hpp>
 #include <hal/battery_charger.hpp>
+#include <optional>
 
 namespace power_manager
 {
@@ -52,8 +54,11 @@ public:
     {
     }
 
-    /** @brief Read the battery, feed the fuel gauge, publish both, and power off on a confirmed low reading. */
-    [[nodiscard]] fw::Result<> check();
+    /**
+     * @brief Read the battery, feed the fuel gauge, publish both, and power off
+     *        on a confirmed low reading. @p now: the uptime, for the gauge.
+     */
+    [[nodiscard]] fw::Result<> check( std::chrono::milliseconds now );
 
     /** @brief When to check the battery next: the interval, or sooner to confirm a low reading. */
     [[nodiscard]] std::chrono::milliseconds next_check() const noexcept
@@ -75,8 +80,7 @@ private:
     Shutdown &shutdown_;
     State state_{ State::monitoring };
     std::chrono::milliseconds next_check_{ check_interval };
-    bool checked_{ false };
-    std::chrono::milliseconds since_reading_{ 0 }; // for the fuel gauge
+    std::optional<std::chrono::milliseconds> last_reading_; // for the fuel gauge
     std::uint8_t percent_{ 0 };
 };
 

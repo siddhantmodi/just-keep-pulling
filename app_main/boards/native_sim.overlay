@@ -75,12 +75,15 @@
 
 /*
  * An emulated nPM1300 on native_sim's I2C emulator bus, configured as on the
- * XIAO; Zephyr's own drivers run against it. The battery reads 3750 mV.
+ * XIAO, its interrupt line on an emulated GPIO; Zephyr's own drivers run
+ * against it. The battery reads 3750 mV.
  */
 &i2c0 {
 	pmic: npm1300@6b {
 		compatible = "nordic,npm1300";
 		reg = <0x6b>;
+		pmic-int-pin = <1>;
+		host-int-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
 
 		pmic_charger: charger {
 			compatible = "nordic,npm1300-charger";

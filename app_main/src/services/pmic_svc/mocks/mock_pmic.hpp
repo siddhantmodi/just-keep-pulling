@@ -22,6 +22,7 @@ public:
     MOCK_METHOD( fw::Result<>, init, (), ( override ) );
     MOCK_METHOD( fw::Result<hal::BatteryStatus>, read_battery, (), ( override ) );
     MOCK_METHOD( fw::Result<>, ship_mode, (), ( override ) );
+    MOCK_METHOD( fw::Result<>, watch_external_power, ( void ( *on_change )() ), ( override ) );
 };
 
 } // namespace pmic_svc

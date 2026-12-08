@@ -2,10 +2,12 @@
  * @file npm13xx_charger.hpp
  * @brief hal::zephyr::Npm13xxCharger: hal::IBatteryCharger over Zephyr's nPM13xx charger sensor driver.
  *
- * Constructed from the charger's device (the nordic,npm1300-charger node):
+ * Constructed from the charger's device (the nordic,npm1300-charger node)
+ * and the PMIC's (its parent), whose events report USB:
  * @code
- * constinit hal::zephyr::Npm13xxCharger charger{ DEVICE_DT_GET( DT_NODELABEL( pmic_charger ) ) };
+ * constinit hal::zephyr::Npm13xxCharger charger{ DEVICE_DT_GET( DT_NODELABEL( pmic_charger ) ), DEVICE_DT_GET( DT_NODELABEL( pmic ) ) };
  * @endcode
+ * The events need the PMIC's host-int-gpios; without it, USB is only read.
  *
  * Not thread-safe: a read is a sample fetch followed by channel gets, and the
  * driver holds the sample in between. Serialize reads from multiple threads.
@@ -16,8 +18,11 @@
 #pragma once
 
 #include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/mfd/npm13xx.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/sensor/npm13xx_charger.h>
+#include <zephyr/sys/util.h>
 
 #include <cstdint>
 #include <expected>
@@ -32,8 +37,9 @@ namespace hal::zephyr
 class Npm13xxCharger final : public IBatteryCharger
 {
 public:
-    constexpr explicit Npm13xxCharger( const device *dev ) noexcept
+    constexpr Npm13xxCharger( const device *dev, const device *mfd ) noexcept
         : dev_{ dev }
+        , mfd_{ mfd }
     {
     }
 
@@ -72,7 +78,24 @@ public:
         };
     }
 
+    [[nodiscard]] fw::Result<> watch_external_power( void ( *on_change )() ) override
+    {
+        watch_.on_change = on_change;
+        gpio_init_callback( &watch_.callback, on_event, BIT( NPM13XX_EVENT_VBUS_DETECTED ) | BIT( NPM13XX_EVENT_VBUS_REMOVED ) );
+        return fw::err::check( mfd_npm13xx_add_callback( mfd_, &watch_.callback ) );
+    }
+
 private:
+    struct Watch {
+        gpio_callback callback;
+        void ( *on_change )();
+    };
+
+    static void on_event( const device * /*mfd*/, gpio_callback *callback, std::uint32_t /*events*/ )
+    {
+        CONTAINER_OF( callback, Watch, callback )->on_change();
+    }
+
     // nPM1300 BCHGCHARGESTATUS bits. VBUSINSTATUS: present.
     static constexpr std::uint32_t status_complete = 0x02U;
     static constexpr std::uint32_t status_trickle = 0x04U;
@@ -112,6 +135,8 @@ private:
     }
 
     const device *dev_;
+    const device *mfd_;
+    Watch watch_{};
 };
 
 } // namespace hal::zephyr
