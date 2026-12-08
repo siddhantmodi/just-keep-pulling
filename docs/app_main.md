@@ -97,6 +97,7 @@ classDiagram
             +on_mode(Mode, now), on_action(Action, now)
             +on_ble(bool), on_battery(Battery)
             +on_calibrating(bool, now)
+            +on_tare_started(now), on_tare_finished(tared, now)
             +on_force(kg, peak_kg)
             +on_deadline(now), deadline() ms?
             ui_model::Flow, the screen showing
@@ -113,6 +114,7 @@ classDiagram
         class LiveScreen {
             +LiveScreen(screen)
             +set_unit(Unit), set_value(kg), set_peak(kg)
+            +count_peak_to(kg)
             +status() StatusBar
             +show_band(BandText), slide_band_in(BandText), set_band_text(BandText)
             +hide_band(), slide_band_out()
@@ -557,6 +559,7 @@ classDiagram
     Measurement ..> tare_state : publishes
     device_action ..> Event : tare, listener, queue
     tare_state ..> device_manager_thread : listener, queue
+    tare_state ..> ui_manager_thread : listener, queue
     pull ..> Activity : listener, queue
     button ..> Activity : listener, queue
     button ..> device_manager_thread : listener, queue
@@ -626,7 +629,7 @@ The device manager's thread runs `device_model::Device`: the device's mode and w
 
 It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 
-The UI manager's thread hands events to `Ui` and runs LVGL's timers, sleeping until the next event, timer or the `Ui`'s deadline; it is the only thread that calls LVGL. A zbus listener copies the device's mode and actions, the connection, the battery, whether a calibration point is being measured and the display's readings into its queue. `Ui` feeds them to `ui_model::Flow` and draws the screen it asks for: the intro while the device boots, then the live screen, or the charging screen on USB; screens not drawn yet (the power-off hold, gg, the update screens) leave the last one showing. The status bar shows `ui_model::status()`, an LVGL timer blinking its icons at 1 Hz when they should. The band slides in and out (200 ms) and runs its bar as the `Band` says; calibration drives it for now. The measurement manager publishes the display's reading on `channels::force` while it samples: the mean of about 100 ms of samples and the `pull_tracker`'s peak, which comes from every sample, and 0 for both after a tare.
+The UI manager's thread hands events to `Ui` and runs LVGL's timers, sleeping until the next event, timer or the `Ui`'s deadline; it is the only thread that calls LVGL. A zbus listener copies the device's mode and actions, the connection, the battery, whether a calibration point is being measured, the tare's progress and the display's readings into its queue. `Ui` feeds them to `ui_model::Flow` and draws the screen it asks for: the intro while the device boots, then the live screen, or the charging screen on USB; screens not drawn yet (the power-off hold, gg, the update screens) leave the last one showing. The status bar shows `ui_model::status()`, an LVGL timer blinking its icons at 1 Hz when they should. The band slides in and out (200 ms) and runs its bar as the `Band` says, for tares and calibration points. The measurement manager publishes the display's reading on `channels::force` while it samples: the mean of about 100 ms of samples and the `pull_tracker`'s peak, which comes from every sample, and 0 for both after a tare. A peak that falls has reset, and counts down over 500 ms; after a tare, the band hides the countdown.
 
 ## Production wiring
 

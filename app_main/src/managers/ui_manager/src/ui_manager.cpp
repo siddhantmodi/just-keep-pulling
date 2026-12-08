@@ -41,6 +41,7 @@ struct Event {
         ble,         // a client connected or disconnected (flag)
         battery,     // a battery reading (battery)
         calibration, // the calibration state changed (flag: measuring a point)
+        tare,        // a tare started or ended (tare)
         force,       // a reading for the display (force)
     };
 
@@ -49,6 +50,7 @@ struct Event {
     device_model::Action action;
     bool flag;
     ui_manager::Battery battery;
+    channels::TareStatus tare;
     channels::Force force;
 };
 
@@ -108,6 +110,8 @@ void on_message( const zbus_channel *chan )
     } else if( channels::calibration_state.is( chan ) ) {
         auto const measuring = channels::calibration_state.const_msg().status == channels::CalibrationStatus::measuring;
         post( { .type = Event::Type::calibration, .flag = measuring } );
+    } else if( channels::tare_state.is( chan ) ) {
+        post( { .type = Event::Type::tare, .tare = channels::tare_state.const_msg().status } );
     } else if( channels::force.is( chan ) ) {
         post( { .type = Event::Type::force, .force = channels::force.const_msg() } );
     }
@@ -121,6 +125,7 @@ ZBUS_CHAN_ADD_OBS( device_action_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( ble_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( battery_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( calibration_state_chan, ui_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( tare_state_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( force_chan, ui_manager_listener, 0 );
 
 namespace
@@ -143,6 +148,14 @@ void handle( const Event &event )
         return;
     case Event::Type::calibration:
         ui().on_calibrating( event.flag, now() );
+        return;
+    case Event::Type::tare:
+        if( event.tare == channels::TareStatus::running ) {
+            ui().on_tare_started( now() );
+        } else {
+            ui().on_tare_finished( event.tare == channels::TareStatus::tared, now() );
+        }
+
         return;
     case Event::Type::force:
         ui().on_force( event.force.kg, event.force.peak_kg );

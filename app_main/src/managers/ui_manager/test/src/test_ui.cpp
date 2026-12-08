@@ -31,12 +31,12 @@ protected:
         ui_.start();
     }
 
-    void go_live()
+    void go_live( float kg = 42.3F, float peak_kg = 58.6F )
     {
         ui_.on_ble( true );
         ui_.on_battery( on_battery );
         ui_.on_mode( Mode::normal, now() );
-        ui_.on_force( 42.3F, 58.6F );
+        ui_.on_force( kg, peak_kg );
     }
 
     /** @brief Move the clock on, and give the UI its deadline as the thread would. */
@@ -111,6 +111,87 @@ TEST_F( UiTest, BandSlidesOutAfterTheLastPoint )
     ui_.on_calibrating( false, now() );
     pass( 200ms );
     pass( 200ms );
+    EXPECT_TRUE( matches( "02_live" ) );
+}
+
+TEST_F( UiTest, ATareSlidesTheBandInWithAShrinkingBar )
+{
+    go_live( 0.4F, 0.0F );
+    ui_.on_tare_started( now() );
+    pass( 300ms );
+    EXPECT_TRUE( matches( "04_taring" ) );
+}
+
+TEST_F( UiTest, ALongTareAsksToHoldStill )
+{
+    go_live( 3.8F, 0.0F );
+    ui_.on_tare_started( now() );
+    pass( 500ms );
+    pass( 600ms );
+    EXPECT_TRUE( matches( "05_taring_hold_still" ) );
+}
+
+TEST_F( UiTest, ASteadyTareSaysZeroed )
+{
+    go_live();
+    ui_.on_tare_started( now() );
+    pass( 250ms );
+    ui_.on_tare_finished( true, now() );
+    ui_.on_force( 0.0F, 0.0F );
+    advance( 0ms );
+    EXPECT_TRUE( matches( "06_tared" ) );
+}
+
+TEST_F( UiTest, NoSteadyReadingSaysNotSteady )
+{
+    go_live( 4.6F, 0.0F );
+    ui_.on_tare_started( now() );
+    pass( 500ms );
+    pass( 1500ms );
+    ui_.on_tare_finished( false, now() );
+    advance( 0ms );
+    EXPECT_TRUE( matches( "07_tare_not_steady" ) );
+}
+
+TEST_F( UiTest, TheBandSlidesOutAfterZeroed )
+{
+    go_live();
+    ui_.on_tare_started( now() );
+    pass( 250ms );
+    ui_.on_tare_finished( true, now() );
+    pass( 1000ms );
+    pass( 200ms );
+    EXPECT_TRUE( matches( "02_live" ) );
+}
+
+TEST_F( UiTest, ThePeakCountsDownWhenItResets )
+{
+    go_live();
+    ui_.on_force( 42.3F, 0.0F );
+    advance( 250ms );
+    EXPECT_TRUE( matches( "peak_counting_down" ) );
+
+    advance( 250ms );
+    EXPECT_TRUE( matches( "peak_reset" ) );
+}
+
+TEST_F( UiTest, ReadingsDuringTheCountdownLeaveIt )
+{
+    go_live();
+    ui_.on_force( 42.3F, 0.0F );
+    advance( 100ms );
+    ui_.on_force( 42.3F, 0.0F );
+    advance( 150ms );
+    EXPECT_TRUE( matches( "peak_counting_down" ) );
+}
+
+TEST_F( UiTest, ANewPullStopsTheCountdown )
+{
+    go_live();
+    ui_.on_force( 42.3F, 0.0F );
+    advance( 250ms );
+    ui_.on_force( 42.3F, 58.6F );
+    advance( 250ms );
     EXPECT_TRUE( matches( "02_live" ) );
 }
 

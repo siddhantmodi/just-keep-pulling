@@ -77,12 +77,31 @@ void Ui::on_calibrating( bool measuring, std::chrono::milliseconds now )
     show( now );
 }
 
+void Ui::on_tare_started( std::chrono::milliseconds now )
+{
+    flow_.on_tare_started( now );
+    show( now );
+}
+
+void Ui::on_tare_finished( bool tared, std::chrono::milliseconds now )
+{
+    flow_.on_tare_finished( tared, now );
+    show( now );
+}
+
 void Ui::on_force( float kg, float peak_kg )
 {
+    auto const shown_peak_kg = peak_kg_;
     kg_ = kg;
     peak_kg_ = peak_kg;
-    if( live_ ) {
-        live_->set_value( kg );
+    if( !live_ ) {
+        return;
+    }
+
+    live_->set_value( kg );
+    if( peak_kg < shown_peak_kg ) {
+        live_->count_peak_to( peak_kg );
+    } else if( peak_kg > shown_peak_kg ) {
         live_->set_peak( peak_kg );
     }
 }

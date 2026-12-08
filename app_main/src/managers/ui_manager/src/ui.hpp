@@ -66,6 +66,9 @@ public:
     void on_ble( bool connected );
     void on_battery( Battery battery );
     void on_calibrating( bool measuring, std::chrono::milliseconds now );
+    void on_tare_started( std::chrono::milliseconds now );
+    void on_tare_finished( bool tared, std::chrono::milliseconds now );
+    /** @brief Show a reading; a peak that falls has reset, and counts down. */
     void on_force( float kg, float peak_kg );
 
     void on_deadline( std::chrono::milliseconds now );

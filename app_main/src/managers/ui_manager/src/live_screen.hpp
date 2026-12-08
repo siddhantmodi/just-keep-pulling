@@ -15,6 +15,7 @@
 #include "ui_band.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <lvgl.h>
 #include <optional>
 
@@ -28,10 +29,17 @@ class LiveScreen
 {
 public:
     explicit LiveScreen( lv_obj_t *screen );
+    ~LiveScreen();
+    LiveScreen( const LiveScreen & ) = delete;
+    LiveScreen &operator=( const LiveScreen & ) = delete;
+    LiveScreen( LiveScreen && ) = delete;
+    LiveScreen &operator=( LiveScreen && ) = delete;
 
     void set_unit( number_format::Unit unit );
     void set_value( float kg );
     void set_peak( float kg );
+    /** @brief Count the peak from the one showing to @p kg (the peak reset). */
+    void count_peak_to( float kg );
 
     [[nodiscard]] StatusBar &status() noexcept
     {
@@ -51,6 +59,7 @@ public:
     void run_band_bar( float from, float to, std::chrono::milliseconds duration );
 
 private:
+    static void show_counted_peak( void *screen, std::int32_t grams );
     void show_value();
     void show_peak();
 

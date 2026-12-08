@@ -22,6 +22,12 @@ namespace
 
 constexpr std::int32_t band_bar_width = JKP_TARE_BAR_X1 - JKP_TARE_BAR_X0 + 1;
 constexpr std::uint32_t band_slide_ms = 200;
+constexpr std::uint32_t peak_count_ms = 500;
+
+std::int32_t grams( float kg )
+{
+    return static_cast<std::int32_t>( std::lround( kg * 1000.0F ) );
+}
 
 std::int32_t bar_width( float fraction )
 {
@@ -104,6 +110,11 @@ LiveScreen::LiveScreen( lv_obj_t *screen )
     set_unit( unit_shown_ );
 }
 
+LiveScreen::~LiveScreen()
+{
+    lv_anim_delete( this, nullptr );
+}
+
 void LiveScreen::set_unit( number_format::Unit unit )
 {
     unit_shown_ = unit;
@@ -120,8 +131,29 @@ void LiveScreen::set_value( float kg )
 
 void LiveScreen::set_peak( float kg )
 {
+    lv_anim_delete( this, show_counted_peak );
     peak_kg_ = kg;
     show_peak();
+}
+
+void LiveScreen::count_peak_to( float kg )
+{
+    lv_anim_delete( this, show_counted_peak );
+    lv_anim_t anim;
+    lv_anim_init( &anim );
+    lv_anim_set_var( &anim, this );
+    lv_anim_set_exec_cb( &anim, show_counted_peak );
+    lv_anim_set_values( &anim, grams( peak_kg_ ), grams( kg ) );
+    lv_anim_set_duration( &anim, peak_count_ms );
+    lv_anim_set_path_cb( &anim, lv_anim_path_ease_in_out );
+    lv_anim_start( &anim );
+}
+
+void LiveScreen::show_counted_peak( void *screen, std::int32_t grams )
+{
+    auto *const live = static_cast<LiveScreen *>( screen );
+    live->peak_kg_ = static_cast<float>( grams ) / 1000.0F;
+    live->show_peak();
 }
 
 void LiveScreen::show_band( ui_model::BandText text )
