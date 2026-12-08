@@ -351,6 +351,12 @@ classDiagram
             bar_fraction(BandBar, now) float
             Flow(FlowTiming, BandTiming): which Screen shows
         }
+        class tare {
+            <<module, pure>>
+            Search(Config): start(), cancel(), searching() bool
+            on_sample(kg, raw, timestamp) Result?
+            Result: steady, zero
+        }
         class pull_tracker {
             <<module, pure>>
             Tracker(Config)
