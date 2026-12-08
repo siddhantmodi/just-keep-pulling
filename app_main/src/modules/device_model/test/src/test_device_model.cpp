@@ -38,7 +38,7 @@ protected:
         device_.start( 0ms );
         ASSERT_EQ( device_.on_deadline( 1200ms ), Action::tare );
         device_.on_tare_started();
-        ASSERT_EQ( device_.on_tare_finished(), std::nullopt );
+        ASSERT_EQ( device_.on_tare_finished( true ), std::nullopt );
         ASSERT_EQ( device_.mode(), Mode::normal );
     }
 };
@@ -199,7 +199,7 @@ TEST_F( DeviceModelNormalTest, SinglePressDuringATareIsIgnored )
     device_.on_tare_started();
 
     EXPECT_EQ( device_.on_gesture( Gesture::single ), std::nullopt );
-    EXPECT_EQ( device_.on_tare_finished(), std::nullopt );
+    EXPECT_EQ( device_.on_tare_finished( true ), std::nullopt );
 }
 
 TEST_F( DeviceModelNormalTest, DoublePressWaitsForTheTare )
@@ -207,7 +207,7 @@ TEST_F( DeviceModelNormalTest, DoublePressWaitsForTheTare )
     device_.on_tare_started();
     EXPECT_EQ( device_.on_gesture( Gesture::double_press ), std::nullopt );
 
-    EXPECT_EQ( device_.on_tare_finished(), Action::toggle_unit );
+    EXPECT_EQ( device_.on_tare_finished( true ), Action::toggle_unit );
 }
 
 TEST_F( DeviceModelNormalTest, LongPressWaitsForTheTare )
@@ -215,7 +215,7 @@ TEST_F( DeviceModelNormalTest, LongPressWaitsForTheTare )
     device_.on_tare_started();
     EXPECT_EQ( device_.on_gesture( Gesture::long_started ), std::nullopt );
 
-    EXPECT_EQ( device_.on_tare_finished(), Action::hold_started );
+    EXPECT_EQ( device_.on_tare_finished( true ), Action::hold_started );
     EXPECT_EQ( device_.on_gesture( Gesture::long_completed ), Action::power_off );
 }
 
@@ -225,13 +225,13 @@ TEST_F( DeviceModelNormalTest, LongPressReleasedDuringTheTareIsDropped )
     ASSERT_EQ( device_.on_gesture( Gesture::long_started ), std::nullopt );
     ASSERT_EQ( device_.on_gesture( Gesture::long_cancelled ), std::nullopt );
 
-    EXPECT_EQ( device_.on_tare_finished(), std::nullopt );
+    EXPECT_EQ( device_.on_tare_finished( true ), std::nullopt );
 }
 
 TEST_F( DeviceModelNormalTest, GesturesActOnceTheTareFinishes )
 {
     device_.on_tare_started();
-    ASSERT_EQ( device_.on_tare_finished(), std::nullopt );
+    ASSERT_EQ( device_.on_tare_finished( true ), std::nullopt );
 
     EXPECT_EQ( device_.on_gesture( Gesture::single ), Action::tare );
 }
@@ -278,12 +278,53 @@ TEST_F( DeviceModelNormalTest, PluggingInCancelsTheHold )
     EXPECT_EQ( device_.on_gesture( Gesture::long_completed ), std::nullopt );
 }
 
-TEST_F( DeviceModelNormalTest, UnpluggingTares )
+TEST_F( DeviceModelNormalTest, UnpluggingAfterATareKeepsTheZero )
 {
     ASSERT_EQ( device_.on_usb( true ), std::nullopt );
 
+    EXPECT_EQ( device_.on_usb( false ), std::nullopt );
+    EXPECT_EQ( device_.mode(), Mode::normal );
+}
+
+TEST_F( DeviceModelNormalTest, AFailedTareKeepsTheEarlierZero )
+{
+    device_.on_tare_started();
+    ASSERT_EQ( device_.on_tare_finished( false ), std::nullopt );
+    ASSERT_EQ( device_.on_usb( true ), std::nullopt );
+
+    EXPECT_EQ( device_.on_usb( false ), std::nullopt );
+}
+
+TEST_F( DeviceModelTest, UnpluggingAfterABootOnUsbTares )
+{
+    device_.start( 0ms );
+    ASSERT_EQ( device_.on_usb( true ), std::nullopt );
+    ASSERT_EQ( device_.on_deadline( 1200ms ), std::nullopt );
+
     EXPECT_EQ( device_.on_usb( false ), Action::tare );
     EXPECT_EQ( device_.mode(), Mode::normal );
+}
+
+TEST_F( DeviceModelTest, AFailedBootTareLeavesTheUnplugTare )
+{
+    device_.start( 0ms );
+    ASSERT_EQ( device_.on_deadline( 1200ms ), Action::tare );
+    device_.on_tare_started();
+    ASSERT_EQ( device_.on_tare_finished( false ), std::nullopt );
+    ASSERT_EQ( device_.on_usb( true ), std::nullopt );
+
+    EXPECT_EQ( device_.on_usb( false ), Action::tare );
+}
+
+TEST_F( DeviceModelTest, ATareWhileChargingKeepsTheZero )
+{
+    device_.start( 0ms );
+    ASSERT_EQ( device_.on_usb( true ), std::nullopt );
+    ASSERT_EQ( device_.on_deadline( 1200ms ), std::nullopt );
+    device_.on_tare_started();
+    ASSERT_EQ( device_.on_tare_finished( true ), std::nullopt );
+
+    EXPECT_EQ( device_.on_usb( false ), std::nullopt );
 }
 
 // Firmware update

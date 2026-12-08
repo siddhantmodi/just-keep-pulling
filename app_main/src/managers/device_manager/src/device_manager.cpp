@@ -35,7 +35,7 @@ struct Event {
         gesture,      // a button gesture (gesture)
         usb,          // a battery reading (active: external power)
         calibrating,  // the calibration state changed (active: measuring a point)
-        tare,         // a tare started (active) or ended
+        tare,         // a tare's progress (tare)
         warning,      // the auto-off warning
         powering_off, // by the button, auto-off or a low battery
         power_on,     // the warning cancelled, or a power-off failed or stopped by USB
@@ -45,6 +45,7 @@ struct Event {
     Type type;
     gesture::Gesture gesture;
     bool active;
+    channels::TareStatus tare;
 };
 
 static_assert( std::is_trivially_copyable_v<Event>, "events are copied through a k_msgq" );
@@ -101,7 +102,7 @@ void on_message( const zbus_channel *chan )
         auto const measuring = channels::calibration_state.const_msg().status == channels::CalibrationStatus::measuring;
         post( { .type = Event::Type::calibrating, .active = measuring } );
     } else if( channels::tare_state.is( chan ) ) {
-        post( { .type = Event::Type::tare, .active = channels::tare_state.const_msg().status == channels::TareStatus::running } );
+        post( { .type = Event::Type::tare, .tare = channels::tare_state.const_msg().status } );
     } else if( channels::power_state.is( chan ) ) {
         switch( channels::power_state.const_msg().status ) {
         case channels::PowerStatus::on:
@@ -156,12 +157,12 @@ std::optional<Action> handle( const Event &event )
         model().on_calibrating( event.active );
         return std::nullopt;
     case Event::Type::tare:
-        if( event.active ) {
+        if( event.tare == channels::TareStatus::running ) {
             model().on_tare_started();
             return std::nullopt;
         }
 
-        return model().on_tare_finished();
+        return model().on_tare_finished( event.tare == channels::TareStatus::tared );
     case Event::Type::warning:
         model().on_auto_off_warning();
         return std::nullopt;

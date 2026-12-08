@@ -180,7 +180,7 @@ The device can't turn off while USB is connected. While USB is connected, only t
 - **Buttons** are ignored.
 - **Auto-off** doesn't apply.
 - **Plugging in** while on: switch straight to the charging screen. Any tare, calibration or band is cancelled.
-- **Unplugging:** go to the live screen and run a tare, as at boot.
+- **Unplugging:** go to the live screen, keeping the zero. Tare only if no tare has set the zero since boot (it booted on USB, or the tare failed).
 
 ## Firmware update
 

@@ -48,11 +48,12 @@ public:
     void start( std::chrono::milliseconds now ) noexcept;
 
     [[nodiscard]] std::optional<Action> on_gesture( gesture::Gesture gesture ) noexcept;
+    /** @brief Unplugging tares only if no tare has set the zero yet. */
     [[nodiscard]] std::optional<Action> on_usb( bool present ) noexcept;
 
     void on_tare_started() noexcept;
     /** @return A gesture that waited for the tare. */
-    [[nodiscard]] std::optional<Action> on_tare_finished() noexcept;
+    [[nodiscard]] std::optional<Action> on_tare_finished( bool tared ) noexcept;
     void on_calibrating( bool active ) noexcept;
     void on_auto_off_warning() noexcept;
 
@@ -77,6 +78,7 @@ private:
     std::optional<std::chrono::milliseconds> deadline_;
     bool usb_{ false };
     bool taring_{ false };
+    bool zeroed_{ false }; // a tare set the zero
     bool calibrating_{ false };
     bool warning_{ false };
     bool holding_{ false };                   // hold_started was reported

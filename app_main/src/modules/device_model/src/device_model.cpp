@@ -71,7 +71,7 @@ std::optional<Action> Device::on_usb( bool present ) noexcept
 
     if( mode_ == Mode::charging && !present ) {
         mode_ = Mode::normal;
-        return Action::tare;
+        return zeroed_ ? std::nullopt : std::optional{ Action::tare };
     }
 
     return std::nullopt;
@@ -82,9 +82,10 @@ void Device::on_tare_started() noexcept
     taring_ = true;
 }
 
-std::optional<Action> Device::on_tare_finished() noexcept
+std::optional<Action> Device::on_tare_finished( bool tared ) noexcept
 {
     taring_ = false;
+    zeroed_ = zeroed_ || tared;
     auto const waiting = waiting_;
     waiting_.reset();
     if( !waiting ) {
