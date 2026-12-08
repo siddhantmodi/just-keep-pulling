@@ -25,6 +25,7 @@ target_sources(app PRIVATE
     ../src/status_bar.cpp
     ../src/ui.cpp
     ../src/unit_splash_screen.cpp
+    ../src/updating_screen.cpp
     ../src/widgets.cpp
     ${modules}/number_format/src/number_format.cpp
     ${modules}/ui_model/src/ui_band.cpp

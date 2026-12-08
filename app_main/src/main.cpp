@@ -86,7 +86,13 @@ int main()
     }
 
 #if defined( CONFIG_APP_UI_MANAGER )
-    if( auto ret = ui_manager::start(); !ret ) {
+#if defined( CONFIG_BOOTLOADER_MCUBOOT )
+    // MCUboot swapped this image in and it isn't confirmed yet: an over-the-air update, never a west flash.
+    bool const after_update = mcuboot_swap_type() == BOOT_SWAP_TYPE_REVERT;
+#else
+    bool const after_update = false;
+#endif
+    if( auto ret = ui_manager::start( after_update ); !ret ) {
         LOG_ERR( "UI manager start failed: %d", fw::err::to_zephyr( ret.error() ) );
     }
 #endif

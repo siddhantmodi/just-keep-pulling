@@ -31,7 +31,7 @@ protected:
         ASSERT_TRUE( fw::settings::init() );
         (void)fw::settings::erase( ui_manager::unit_key );
         Screenshot::SetUp();
-        ui_.start();
+        ui_.start( after_update_ );
     }
 
     void go_live( float kg = 42.3F, float peak_kg = 58.6F )
@@ -50,7 +50,17 @@ protected:
         advance( 0ms );
     }
 
-    ui_manager::Ui ui_;
+    bool after_update_{ false };
+    ui_manager::Ui ui_{ "1.4.0" };
+};
+
+class UiAfterUpdateTest : public UiTest
+{
+protected:
+    UiAfterUpdateTest()
+    {
+        after_update_ = true;
+    }
 };
 
 TEST_F( UiTest, StartsOnTheIntro )
@@ -237,8 +247,8 @@ TEST_F( UiTest, TheUnitSurvivesARestart )
     ui_.on_action( Action::toggle_unit, now() );
     pass( 200ms );
 
-    ui_manager::Ui restarted;
-    restarted.start();
+    ui_manager::Ui restarted{ "1.4.0" };
+    restarted.start( false );
     restarted.on_ble( true );
     restarted.on_battery( on_battery );
     restarted.on_mode( Mode::normal, now() );
@@ -362,10 +372,52 @@ TEST_F( UiTest, UsbDuringChargeMeShowsCharging )
     EXPECT_TRUE( matches( "17_charging" ) );
 }
 
-TEST_F( UiTest, ScreensNotDrawnYetLeaveTheLastOne )
+// Firmware update
+
+TEST_F( UiTest, AnUpdateShowsItsProgress )
 {
     go_live();
     ui_.on_mode( Mode::updating, now() );
+    ui_.on_update_progress( 42 );
+    EXPECT_TRUE( matches( "19_updating" ) );
+}
+
+TEST_F( UiTest, ProgressBeforeTheModeShowsOnceItChanges )
+{
+    go_live();
+    ui_.on_update_progress( 42 );
+    ui_.on_mode( Mode::updating, now() );
+    EXPECT_TRUE( matches( "19_updating" ) );
+}
+
+TEST_F( UiTest, AFinishedUploadSaysRestarting )
+{
+    go_live();
+    ui_.on_mode( Mode::updating, now() );
+    ui_.on_update_progress( 100 );
+    ui_.on_update_finished( true, now() );
+    EXPECT_TRUE( matches( "21_update_restarting" ) );
+}
+
+TEST_F( UiTest, AFailedUpdateSaysSoThenGoesBack )
+{
+    go_live();
+    ui_.on_mode( Mode::updating, now() );
+    ui_.on_update_progress( 42 );
+    ui_.on_update_finished( false, now() );
+    ui_.on_mode( Mode::normal, now() );
+    EXPECT_TRUE( matches( "23_update_failed" ) );
+
+    pass( 3s );
+    EXPECT_TRUE( matches( "02_live" ) );
+}
+
+TEST_F( UiAfterUpdateTest, UpdateCompleteFollowsTheIntro )
+{
+    go_live();
+    EXPECT_TRUE( matches( "22_update_complete" ) );
+
+    pass( 2s );
     EXPECT_TRUE( matches( "02_live" ) );
 }
 

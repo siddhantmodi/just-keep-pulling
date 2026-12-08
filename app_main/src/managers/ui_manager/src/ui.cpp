@@ -12,7 +12,9 @@
 #include <zephyr/logging/log.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <cstdio>
 #include <fw/error.hpp>
 #include <fw/settings.hpp>
 
@@ -24,7 +26,10 @@ namespace ui_manager
 using number_format::Unit;
 using ui_model::Screen;
 
-Ui::Ui() noexcept = default;
+Ui::Ui( const char *version ) noexcept
+    : version_{ version }
+{
+}
 
 Ui::~Ui()
 {
@@ -33,15 +38,19 @@ Ui::~Ui()
     }
 }
 
-void Ui::start()
+void Ui::start( bool after_update )
 {
+    if( after_update ) {
+        flow_.after_update();
+    }
+
     if( auto const lb = fw::settings::load<std::uint8_t>( unit_key ); lb && *lb == 1 ) {
         flow_.set_unit( Unit::lb );
     }
 
     blink_ = lv_timer_create( on_blink, blink_half_period_ms, this );
     lv_timer_pause( blink_ );
-    screens::intro( replace_screen( LV_SCREEN_LOAD_ANIM_NONE ) );
+    screens::intro( replace_screen( LV_SCREEN_LOAD_ANIM_NONE ), version_ );
     shown_ = Screen::intro;
 }
 
@@ -139,6 +148,21 @@ void Ui::on_power_off_failed( std::chrono::milliseconds now )
     show( now );
 }
 
+void Ui::on_update_progress( std::uint8_t percent )
+{
+    update_percent_ = percent;
+    if( updating_ ) {
+        updating_->set_percent( percent );
+    }
+}
+
+void Ui::on_update_finished( bool ok, std::chrono::milliseconds now )
+{
+    update_percent_ = 0;
+    flow_.on_update_finished( ok, now );
+    show( now );
+}
+
 void Ui::on_force( float kg, float peak_kg )
 {
     auto const shown_peak_kg = peak_kg_;
@@ -186,6 +210,16 @@ void Ui::show( std::chrono::milliseconds now )
         auto const push = screen == Screen::unit_splash || ( screen == Screen::live && shown_ == Screen::unit_splash );
         auto const anim = push ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_NONE;
         switch( screen ) {
+        case Screen::intro:
+            screens::intro( replace_screen( anim ), version_ );
+            break;
+        case Screen::update_complete:
+        {
+            std::array<char, 40> firmware{};
+            std::snprintf( firmware.data(), firmware.size(), "firmware v%s", version_ );
+            message_.emplace( replace_screen( anim ), "update complete", firmware.data() );
+            break;
+        }
         case Screen::live:
             live_.emplace( replace_screen( anim ) );
             live_->set_unit( flow_.unit() );
@@ -215,8 +249,16 @@ void Ui::show( std::chrono::milliseconds now )
         case Screen::power_off_failed:
             message_.emplace( replace_screen( anim ), "power off failed", "hold 10 s to reset" );
             break;
-        default:
-            return; // not drawn yet: the last screen stays
+        case Screen::updating:
+            updating_.emplace( replace_screen( anim ) );
+            updating_->set_percent( update_percent_ );
+            break;
+        case Screen::update_restarting:
+            message_.emplace( replace_screen( anim ), "restarting", "one moment" );
+            break;
+        case Screen::update_failed:
+            message_.emplace( replace_screen( anim ), "update failed", "still old firmware" );
+            break;
         }
 
         shown_ = screen;
@@ -293,6 +335,7 @@ lv_obj_t *Ui::replace_screen( lv_screen_load_anim_t anim )
     charging_.reset();
     splash_.reset();
     message_.reset();
+    updating_.reset();
     return screen;
 }
 
@@ -308,6 +351,10 @@ StatusBar *Ui::status_bar() noexcept
 
     if( message_ ) {
         return &message_->status();
+    }
+
+    if( updating_ ) {
+        return &updating_->status();
     }
 
     return nullptr;

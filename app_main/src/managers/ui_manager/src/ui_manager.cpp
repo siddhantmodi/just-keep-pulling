@@ -13,6 +13,7 @@
 #include "device_model.hpp"
 #include "ui.hpp"
 
+#include <zephyr/app_version.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/kernel.h>
@@ -74,10 +75,11 @@ const struct device *const display = DEVICE_DT_GET( DT_CHOSEN( zephyr_display ) 
 
 constinit fw::QueueRef<Event> events{ ui_manager_events_msgq };
 constinit std::atomic<std::uint32_t> dropped_events{ 0 };
+constinit bool after_update{ false }; // set by start() before the thread runs
 
 ui_manager::Ui &ui()
 {
-    static ui_manager::Ui instance;
+    static ui_manager::Ui instance{ APP_VERSION_STRING };
     return instance;
 }
 
@@ -214,7 +216,7 @@ k_timeout_t wait( std::uint32_t lvgl_ms )
 
 void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
 {
-    ui().start();
+    ui().start( after_update );
     std::uint32_t next_ms = lv_timer_handler();
     // The panel shows nothing until blanking is off: the Sharp panel's DISP pin.
     if( int const rc = display_blanking_off( display ); rc != 0 ) {
@@ -245,8 +247,9 @@ K_THREAD_DEFINE( ui_manager_thread, CONFIG_APP_UI_MANAGER_STACK_SIZE, run, nullp
 namespace ui_manager
 {
 
-fw::Result<> start()
+fw::Result<> start( bool after_update_boot )
 {
+    after_update = after_update_boot;
     if( !device_is_ready( display ) ) {
         return std::unexpected( std::errc::no_such_device );
     }

@@ -28,6 +28,7 @@
   "msg_baseline": 92,
   "gg_baseline": 78,
   "intro_baseline": 70,
+  "intro_version_baseline": 88,
   "upd_title_baseline": 48,
   "upd_bar_y": 57,
   "upd_pct_baseline": 90,
@@ -48,6 +49,13 @@
    "descent": 4,
    "digit_advance": 8.61,
    "dot_advance": 4.38
+  },
+  "small": {
+   "px": 12,
+   "ascent": 12,
+   "descent": 3,
+   "digit_advance": 6.45,
+   "dot_advance": 3.28
   }
  },
  "widths_big": {

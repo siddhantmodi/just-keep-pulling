@@ -15,7 +15,7 @@ The UI is **negative**: white ink on a black screen. The panel looks light when 
 | `screens/` | Each screen at 128×128 and at 4×, plus `contact_sheet.png` and `motion.gif` |
 | `fonts/` | The two TTFs, `OFL.txt`, and `make_fonts.sh`, which generates the LVGL fonts with `lv_font_conv` |
 | `lvgl/jkp_ui_icons.c/.h` | The icons as LVGL v9 images, the font declarations, and every layout number as a `#define` |
-| `lvgl/jkp_font_*.c` | The two fonts, from `fonts/make_fonts.sh` |
+| `lvgl/jkp_font_*.c` | The three fonts, from `fonts/make_fonts.sh` |
 | `png/` | The icons as 1-bit PNGs (white on black) |
 | `manifest.json` | Layout, font metrics, text widths and number-format examples, machine-readable |
 | `tools/make_ui_assets.py` | Regenerates everything above. Run: `python3 make_ui_assets.py <out> <font_dir>` |
@@ -33,12 +33,13 @@ The UI is **negative**: white ink on a black screen. The panel looks light when 
 
 ## Fonts
 
-Both fonts are Barlow, under the SIL Open Font License. Run `fonts/make_fonts.sh` to generate both `.c` files into `lvgl/`. It needs Node; `npx` fetches `lv_font_conv`.
+All three fonts are Barlow, under the SIL Open Font License. Run `fonts/make_fonts.sh` to generate the `.c` files into `lvgl/`. It needs Node; `npx` fetches `lv_font_conv`.
 
 | LVGL font | Source | Size, bpp | Glyphs | Used for |
 |---|---|---|---|---|
 | `jkp_font_big_55` | BarlowCondensedTNUM-Bold | 55 px, 1 bpp | `0-9 . - k g l b O V E R %` | live value, charge %, unit splash, `OVER`, `gg` |
 | `jkp_font_text_16` | BarlowTNUM-SemiBold | 16 px, 1 bpp | printable ASCII | unit, peak row, bands, messages, intro |
+| `jkp_font_text_12` | BarlowTNUM-SemiBold | 12 px, 1 bpp | space, `+ - .`, `0-9`, `a-z` | the intro's firmware version |
 
 Stock Barlow has proportional digits; the "1" is much narrower than the others. `lv_font_conv` ignores OpenType features, so the "TNUM" files have the font's own tabular digits baked in. Every digit has the same width: 27.4 px big and 8.6 px small.
 
@@ -71,7 +72,7 @@ For right alignment, give the label a fixed width ending at the `*_RIGHT` x and 
 | Over range | `OVER` in the big font, **centred** at x = 64, baseline 80; the unit is hidden |
 | Unit splash | `kg` / `lb` in the big font, centred, baseline 82, alone on screen |
 | `gg` | big font, centred, baseline 78, alone on screen |
-| Intro | `JustKeepPulling` in the text font, centred, baseline 70, alone on screen |
+| Intro | `JustKeepPulling` in the text font, centred, baseline 70; under it `fw v<version>` in the 12 px font, centred, baseline 88 |
 | Charging | status bar; the charge % as a whole number in the big font, right-aligned to x = 103, baseline 80, with `%` in the text font in the unit slot; rule 2; `unplug to use` centred at baseline 121 |
 | Updating | status bar; title centred at baseline 48; progress bar (100×14 px, rounded, at x 14, y 57); `NN%` centred at baseline 90; rule 2; `keep phone close` centred at baseline 121 |
 | Two-line message | status bar; line 1 centred at baseline 58, line 2 at 82 (restarting, update complete, update failed) |
@@ -101,7 +102,7 @@ For right alignment, give the label a fixed width ending at the `*_RIGHT` x and 
 
 | File | When |
 |---|---|
-| 01_intro | boot, about 1.2 s |
+| 01_intro | boot, about 1.2 s, with the firmware version |
 | 02_live | the default screen |
 | 03_live_lb_bt_blink | lb, widest value, Bluetooth icon in the "off" half of its blink |
 | 04_taring | tare in progress, first 0.5 s |
@@ -130,7 +131,7 @@ For right alignment, give the label a fixed width ending at the `*_RIGHT` x and 
 Boot always follows a button press or a USB plug-in.
 
 1. Show `01_intro` for about 1.2 s while the load cell settles.
-2. If this boot follows a firmware update, show `22_update_complete` for 2.5 s. Line 2 is `firmware v<version>`.
+2. If this boot follows a firmware update, show `22_update_complete` for 2 s. Line 2 is `firmware v<version>`.
 3. **USB connected:** go to the charging screen.
    **Otherwise:** go to the live screen and run the boot tare. It looks like any other tare (see Tare).
 4. The press that woke the device is never a gesture: it doesn't tare, and it doesn't start a long press.
@@ -179,7 +180,7 @@ The device can't turn off while USB is connected. While USB is connected, only t
 - **Bluetooth** stays on, so an app can connect and start an update while charging. The Bluetooth icon behaves as usual.
 - **Buttons** are ignored.
 - **Auto-off** doesn't apply.
-- **Plugging in** while on: switch straight to the charging screen. Any tare, calibration or band is cancelled.
+- **Plugging in** while on: switch straight to the charging screen, dropping any band. A tare or calibration point already running finishes unseen.
 - **Unplugging:** go to the live screen, keeping the zero. Tare only if no tare has set the zero since boot (it booted on USB, or the tare failed).
 
 ## Firmware update
@@ -188,8 +189,9 @@ The device can't turn off while USB is connected. While USB is connected, only t
 - **Upload done, rebooting:** show `21_update_restarting` (`restarting` / `one moment`) just before the reboot.
   The panel keeps its image while the MCU resets, so this stays visible through MCUboot. Don't clear the panel until the intro.
   EXTCOMIN isn't toggled while MCUboot runs; that's fine for a few seconds.
-- **After the reboot:** intro, then `22_update_complete` (`update complete` / `firmware v1.4.0`) for 2.5 s, then the live or charging screen.
-- **Failure** (upload aborted, image rejected, or reverted after the swap): `23_update_failed` (`update failed` / `still old firmware`) for 3 s, then back to whatever was showing before.
+- **After the reboot:** intro, then `22_update_complete` (`update complete` / `firmware v1.4.0`) for 2 s, then the live or charging screen.
+- **Failure** (upload aborted or image rejected): `23_update_failed` (`update failed` / `still old firmware`) for 3 s, then back to whatever was showing before.
+- **Reverted:** new firmware that resets before confirming itself boots back into the old one, with no message; the intro's version shows which runs.
 
 ## Motion
 

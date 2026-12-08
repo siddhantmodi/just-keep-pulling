@@ -31,10 +31,11 @@ void set_bar_value( void *bar, std::int32_t value )
 
 } // namespace
 
-void intro( lv_obj_t *screen )
+void intro( lv_obj_t *screen, const char *version )
 {
     blank( screen );
     lv_label_set_text( text( screen, jkp_font_text_16, Align::centre, centre, JKP_INTRO_BASELINE ), "JustKeepPulling" );
+    lv_label_set_text_fmt( text( screen, jkp_font_text_12, Align::centre, centre, JKP_INTRO_VERSION_BASELINE ), "fw v%s", version );
 }
 
 void power_off_hold( lv_obj_t *screen, std::chrono::milliseconds fill )

@@ -5,6 +5,7 @@
 /* Fonts: generate with fonts/make_fonts.sh (lv_font_conv, 1 bpp). */
 LV_FONT_DECLARE(jkp_font_big_55);   /* Barlow Condensed Bold, tabular digits: 0-9 . - k g l b O V E R %, no kerning */
 LV_FONT_DECLARE(jkp_font_text_16);  /* Barlow SemiBold, tabular digits: printable ASCII */
+LV_FONT_DECLARE(jkp_font_text_12);  /* Barlow SemiBold, tabular digits: space + - . 0-9 a-z */
 
 LV_IMAGE_DECLARE(icon_bt);   /* 9x17 */
 LV_IMAGE_DECLARE(icon_bolt);   /* 9x13 */
@@ -58,6 +59,7 @@ LV_IMAGE_DECLARE(big_battery_low);   /* 66x32 */
 #define JKP_MSG_BASELINE 92
 #define JKP_GG_BASELINE 78
 #define JKP_INTRO_BASELINE 70
+#define JKP_INTRO_VERSION_BASELINE 88
 #define JKP_UPD_TITLE_BASELINE 48
 #define JKP_UPD_BAR_Y 57
 #define JKP_UPD_PCT_BASELINE 90

@@ -26,7 +26,7 @@ namespace
 
 // The UI spec's timings.
 constexpr ui_model::FlowTiming spec_timing{
-    .update_complete = 2500ms, .unit_splash = 800ms, .gg = 500ms, .battery_low = 3s, .update_failed = 3s, .power_off_failed = 3s };
+    .update_complete = 2000ms, .unit_splash = 800ms, .gg = 500ms, .battery_low = 3s, .update_failed = 3s, .power_off_failed = 3s };
 constexpr ui_model::BandTiming spec_band{ .tare = 2000ms,
                                           .hold_still = 500ms,
                                           .zeroed_hold = 1000ms,
@@ -82,9 +82,9 @@ TEST_F( UiFlowTest, UpdateCompleteFollowsTheIntroAfterAnUpdate )
     flow_.after_update();
     flow_.on_mode( Mode::normal, 1200ms );
     EXPECT_EQ( flow_.screen(), Screen::update_complete );
-    EXPECT_EQ( flow_.deadline(), 3700ms );
+    EXPECT_EQ( flow_.deadline(), 3200ms );
 
-    flow_.on_deadline( 3700ms );
+    flow_.on_deadline( 3200ms );
     EXPECT_EQ( flow_.screen(), Screen::live );
 }
 
@@ -95,7 +95,7 @@ TEST_F( UiFlowTest, ModeChangesDuringUpdateCompleteApplyAfterIt )
     flow_.on_mode( Mode::charging, 2000ms );
     EXPECT_EQ( flow_.screen(), Screen::update_complete );
 
-    flow_.on_deadline( 3700ms );
+    flow_.on_deadline( 3200ms );
     EXPECT_EQ( flow_.screen(), Screen::charging );
 }
 

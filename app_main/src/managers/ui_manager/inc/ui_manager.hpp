@@ -15,7 +15,10 @@
 namespace ui_manager
 {
 
-/** @brief Start LVGL on the display, then the manager thread, which draws the first screen and turns the display on. */
-[[nodiscard]] fw::Result<> start();
+/**
+ * @brief Start LVGL on the display, then the manager thread, which draws the first screen and turns the display on.
+ * @param after_update_boot The first boot after a firmware update: update complete follows the intro.
+ */
+[[nodiscard]] fw::Result<> start( bool after_update_boot );
 
 } // namespace ui_manager

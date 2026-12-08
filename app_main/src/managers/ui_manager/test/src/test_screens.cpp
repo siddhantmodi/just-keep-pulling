@@ -10,6 +10,7 @@
 #include "screenshot.hpp"
 #include "ui_status.hpp"
 #include "unit_splash_screen.hpp"
+#include "updating_screen.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -45,7 +46,7 @@ protected:
 
 TEST_F( Screens, Intro )
 {
-    ui_manager::screens::intro( screen() );
+    ui_manager::screens::intro( screen(), "1.4.0" );
     EXPECT_TRUE( matches( "01_intro" ) );
 }
 
@@ -78,6 +79,22 @@ TEST_F( Screens, UnitSplash )
 {
     ui_manager::UnitSplashScreen const splash{ screen(), Unit::lb };
     EXPECT_TRUE( matches( "unit_change_lb" ) );
+}
+
+TEST_F( Screens, Updating )
+{
+    ui_manager::UpdatingScreen updating{ screen() };
+    updating.status().set( ui_model::status( { .connected = true, .percent = 72, .external_power = false, .charged = false } ) );
+    updating.set_percent( 42 );
+    EXPECT_TRUE( matches( "19_updating" ) );
+}
+
+TEST_F( Screens, UpdatingWhileCharging )
+{
+    ui_manager::UpdatingScreen updating{ screen() };
+    updating.status().set( ui_model::status( { .connected = true, .percent = 72, .external_power = true, .charged = false } ) );
+    updating.set_percent( 81 );
+    EXPECT_TRUE( matches( "20_updating_charging" ) );
 }
 
 TEST_F( LiveScreens, Live )

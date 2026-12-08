@@ -11,5 +11,6 @@ target_sources(app PRIVATE
     src/ui.cpp
     src/ui_manager.cpp
     src/unit_splash_screen.cpp
+    src/updating_screen.cpp
     src/widgets.cpp
 )
