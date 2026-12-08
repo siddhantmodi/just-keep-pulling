@@ -83,9 +83,23 @@ classDiagram
             <<free functions>>
             +intro(screen)
         }
-        class text {
-            <<free function>>
+        class LiveScreen {
+            +LiveScreen(screen)
+            +set_unit(Unit), set_value(kg), set_peak(kg)
+            +status() StatusBar
+            +show_band(BandText), hide_band()
+            +set_band_bar(fraction?)
+        }
+        class StatusBar {
+            +StatusBar(parent)
+            +set(Status)
+            +blink(on)
+        }
+        class widgets {
+            <<free functions>>
+            +blank(screen)
             +text(parent, font, Align, x, baseline) label
+            +rect(parent, colour, x, y, w, h), image(parent, icon, x, y)
         }
     }
 
@@ -286,6 +300,21 @@ classDiagram
             on_press(now), on_release(now), on_deadline(now) Gesture?
             deadline() ms?
             single, double_press, long_started, long_cancelled, long_completed
+        }
+        class number_format {
+            <<module, pure>>
+            format(kg, Unit) Text
+            kg, lb
+        }
+        class ui_model {
+            <<module, pure>>
+            status(StatusInput) Status
+            Band(BandTiming): tare, calibration, auto-off warning
+            Flow(FlowTiming, BandTiming): which Screen shows
+        }
+        class device_model {
+            <<module, pure>>
+            Device(Timing): Mode, gestures to Actions
         }
         class progressor {
             <<module, pure>>
@@ -495,7 +524,13 @@ classDiagram
     ads1220_emul ..> ads1220_driver : answers its SPI
     emulated_load ..> ads1220_emul : set_source
     ui_manager_thread ..> screens : draws
-    screens ..> text
+    screens ..> widgets
+    LiveScreen *-- StatusBar
+    LiveScreen ..> widgets
+    LiveScreen ..> number_format
+    LiveScreen ..> ui_model : BandText
+    StatusBar ..> ui_model : Status
+    ui_model ..> device_model : follows
 ```
 
 The measurement manager's thread takes `Event`s off its queue (fed by a zbus listener on its three channels) and, while measuring, calls `sample()` between them: each `ForceSample` becomes a `progressor::Sample` with its time since the measurement started, and batches of up to 50 ms (at most what one notification carries) go out through `ble_svc::client()`. It also applies configuration requests from the JustKeepPulling service (`channels::config_command`: a calibration point, a calibration reset, the sample rate) and publishes how calibration went on `channels::calibration_state`, which the service reads and notifies. The same calibration, sample rate and battery state are also on the Progressor control point, as the Crimpdeq commands its app uses (0x69, 0x72, 0x74-0x78): those answer with the calibration (the factor, then each point), and with the rate or battery state. Replies to commands wait up to 1 s for room in the notification queue, since a calibration is up to 21 notifications; streamed samples are dropped instead. The power manager does not count the status polls (0x6F, 0x76, 0x77) as activity. It is the only caller of `ILoadCell`'s single-threaded operations; the JustKeepPulling service and the debug shell only read the thread-safe sample rate. For bring-up, the debug shell publishes the same tare, start, stop and calibration commands a client would, and each measurement's `SampleStats` (the rate it really ran at, gaps, lost samples, the spread of the raw codes) are logged when it stops.

@@ -8,11 +8,20 @@ project(test_ui_manager)
 target_compile_options(app PRIVATE -Werror)
 
 # The screens, rendered on a 1 bit per pixel test display and compared with the PNGs in screens/.
-target_include_directories(app PRIVATE ../src)
+set(modules ${CMAKE_CURRENT_SOURCE_DIR}/../../../modules)
+target_include_directories(app PRIVATE
+    ../src
+    ${modules}/number_format/inc
+    ${modules}/ui_model/inc
+)
 
 target_sources(app PRIVATE
+    ../src/live_screen.cpp
     ../src/screens.cpp
-    ../src/text.cpp
+    ../src/status_bar.cpp
+    ../src/widgets.cpp
+    ${modules}/number_format/src/number_format.cpp
+    ${modules}/ui_model/src/ui_status.cpp
     src/screenshot.cpp
     src/test_screens.cpp
 )

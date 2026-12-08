@@ -7,27 +7,12 @@
 
 #include "screens.hpp"
 
-#include "text.hpp"
+#include "widgets.hpp"
 
-#include <cstdint>
 #include <jkp_ui_icons.h>
 
 namespace ui_manager::screens
 {
-
-namespace
-{
-
-// The middle of the 128 px panel.
-constexpr std::int32_t centre = 64;
-
-void blank( lv_obj_t *screen )
-{
-    lv_obj_set_style_bg_color( screen, lv_color_black(), LV_PART_MAIN );
-    lv_obj_set_style_bg_opa( screen, LV_OPA_COVER, LV_PART_MAIN );
-}
-
-} // namespace
 
 void intro( lv_obj_t *screen )
 {
