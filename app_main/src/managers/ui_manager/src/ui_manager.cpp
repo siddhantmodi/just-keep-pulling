@@ -189,7 +189,8 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
     }
 
     while( true ) {
-        if( auto const event = events.get( wait( next_ms ) ) ) {
+        // All that's queued before drawing, so a change sent as two events draws once.
+        for( auto event = events.get( wait( next_ms ) ); event; event = events.get( K_NO_WAIT ) ) {
             handle( *event );
         }
 
