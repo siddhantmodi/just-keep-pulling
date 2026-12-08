@@ -32,6 +32,7 @@ add_subdirectory_ifdef(CONFIG_APP_LED_SVC src/services/led_svc)
 add_subdirectory_ifdef(CONFIG_APP_BUTTON_SVC src/services/button_svc)
 
 # Managers: own a thread and an event queue; the only callers of single-threaded services
+add_subdirectory_ifdef(CONFIG_APP_DEVICE_MANAGER src/managers/device_manager)
 add_subdirectory_ifdef(CONFIG_APP_MEASUREMENT_MANAGER src/managers/measurement_manager)
 add_subdirectory_ifdef(CONFIG_APP_POWER_MANAGER src/managers/power_manager)
 add_subdirectory_ifdef(CONFIG_APP_UI_MANAGER src/managers/ui_manager)

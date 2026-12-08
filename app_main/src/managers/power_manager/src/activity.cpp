@@ -75,10 +75,15 @@ void Activity::on_external_power( bool present )
     }
 }
 
-fw::Result<> Activity::on_button( gesture::Gesture gesture )
+void Activity::on_button()
 {
     reset();
-    if( gesture != gesture::Gesture::long_completed || external_power_ ) {
+}
+
+fw::Result<> Activity::on_power_off()
+{
+    reset();
+    if( external_power_ ) {
         return {};
     }
 

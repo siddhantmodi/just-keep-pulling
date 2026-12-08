@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include "gesture.hpp"
 #include "progressor.hpp"
 
 #include <cstdint>
@@ -30,7 +29,8 @@ struct Event {
         measurement_state, // a measurement started or stopped (active)
         pull,              // someone pulled on the load cell while measuring
         battery,           // a battery reading was published (reading)
-        button,            // a button gesture (gesture)
+        button,            // a button gesture
+        power_off,         // the device asks to power off
     };
 
     struct Reading {
@@ -43,7 +43,6 @@ struct Event {
         progressor::Opcode opcode;
         bool active;
         Reading reading;
-        gesture::Gesture gesture;
     };
 
     [[nodiscard]] static constexpr Event of( Type type ) noexcept
@@ -66,14 +65,6 @@ struct Event {
         Event event{};
         event.type = Type::battery;
         event.reading = reading;
-        return event;
-    }
-
-    [[nodiscard]] static constexpr Event button_gesture( gesture::Gesture gesture ) noexcept
-    {
-        Event event{};
-        event.type = Type::button;
-        event.gesture = gesture;
         return event;
     }
 

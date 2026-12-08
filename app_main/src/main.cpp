@@ -6,6 +6,7 @@
  */
 
 #include "ble_svc.hpp"
+#include "device_manager.hpp"
 #include "identity_svc.hpp"
 #include "led_svc.hpp"
 #include "load_cell_svc.hpp"
@@ -111,6 +112,9 @@ int main()
     if( auto started = power_manager::start( pmic_ready.has_value() ); !started ) {
         LOG_ERR( "first battery reading failed: %d", fw::err::to_zephyr( started.error() ) );
     }
+
+    // After the power manager, so it boots knowing whether USB is connected.
+    device_manager::start();
 
     // Without the load cell there is nothing to measure: the device still
     // advertises, so it can be found (device information, battery), but Progressor commands

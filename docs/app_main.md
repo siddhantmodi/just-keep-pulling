@@ -14,6 +14,15 @@ classDiagram
         confirms a new image once BLE is up
     }
 
+    namespace device_manager {
+        class device_manager_thread {
+            <<manager thread>>
+            +start()
+            runs device_model::Device
+            settles CONFIG_APP_DEVICE_MANAGER_SETTLE_MS
+        }
+    }
+
     namespace measurement_manager {
         class Measurement {
             <<manager thread>>
@@ -68,7 +77,8 @@ classDiagram
             +on_client_connection(bool) Result
             +on_measurement()
             +on_pull()
-            +on_button(Gesture) Result
+            +on_button()
+            +on_power_off() Result
             +on_external_power(bool)
             +check() Result
             +idle() seconds
@@ -275,6 +285,14 @@ classDiagram
         class button {
             <<zbus>>
             gesture::Gesture gesture
+        }
+        class device_mode {
+            <<zbus>>
+            device_model::Mode mode
+        }
+        class device_action {
+            <<zbus>>
+            device_model::Action action
         }
         class config_command {
             <<zbus>>
@@ -496,6 +514,13 @@ classDiagram
     Measurement ..> pull : publishes, at most every 10 s
     pull ..> Activity : listener, queue
     button ..> Activity : listener, queue
+    button ..> device_manager_thread : listener, queue
+    battery ..> device_manager_thread : USB, listener, queue
+    calibration_state ..> device_manager_thread : measuring, listener, queue
+    device_manager_thread ..> device_model
+    device_manager_thread ..> device_mode : publishes
+    device_manager_thread ..> device_action : publishes
+    device_action ..> Activity : power_off, listener, queue
     ButtonService ..> gesture : recognizer
     ButtonService ..> button : publishes
     ButtonService ..> npm13xx_shphld : key events, the XIAO's jkp,button
@@ -537,7 +562,9 @@ The measurement manager's thread takes `Event`s off its queue (fed by a zbus lis
 
 The power manager's thread reads the battery every 5 s (its timer posts an `Event`), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes and before ship mode, and resumed at boot, so a reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and, 0.5 s later, the PMIC enters ship mode. It is the only caller of `IPmic`.
 
-The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls and button gestures reset it. The measurement manager publishes a pull (`channels::pull`) when a sample is 2 kg or more from zero, at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 5 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the gauge is saved and the PMIC enters ship mode; the button (SHPHLD) or USB power starts the device again from reset. A completed long press (3 s) also powers off: it disconnects the client and enters ship mode on the disconnection, or at the next check if none comes, and nothing cancels it. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
+The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls and button gestures reset it. The measurement manager publishes a pull (`channels::pull`) when a sample is 2 kg or more from zero, at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. After 5 minutes idle (10 with a client connected), the client is disconnected and, 10 s later unless something happened meanwhile, the gauge is saved and the PMIC enters ship mode; the button (SHPHLD) or USB power starts the device again from reset. The device manager's `power_off` (a long press, 3 s) also powers off: it disconnects the client and enters ship mode on the disconnection, or at the next check if none comes, and nothing cancels it. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
+
+The device manager's thread runs `device_model::Device`: the device's mode and what the button's gestures do, with or without a display. A zbus listener copies button gestures, USB from the battery readings and whether a calibration point is being measured into its queue, and a timer fires at the model's deadline. It publishes the mode on `channels::device_mode` when it changes, and each action on `channels::device_action`: the power manager acts on `power_off`; `tare` and `toggle_unit` have no taker yet. It boots for 1.2 s while the load cell settles, then asks for the boot tare, or charges if USB is connected; `start()` reads the battery channel the power manager has just filled, so it knows. Gestures do nothing while booting, charging, updating, calibrating or powering off, and double and long presses wait for a running tare.
 
 It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 
@@ -548,6 +575,7 @@ Each component's production file binds the concrete types (see `docs/architectur
 | Accessor | Instance | Bound to |
 |---|---|---|
 | `identity_svc::identity()` | `Identity` | settings key `identity/id` |
+| `device_manager::start()` | `device_model::Device` in `device_manager.cpp`, built on first use | the battery channel as `power_manager::start()` left it; the settling time from Kconfig; thread priority 6 |
 | `measurement_manager::start()` | `Measurement` in `measurement_manager.cpp`, built on first use | `load_cell()`, `client()`, and the device ID as at boot; thread priority 2. Started only if the load cell did |
 | `power_manager::start( pmic_ready )` | `Power`, `Activity` and `Indicator` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks and idle power-off only if the PMIC started), `led()`, `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |
 | `ui_manager::start()` | the thread in `ui_manager.cpp`, which draws the intro screen for now; the fonts, icons and layout from `ui/lvgl` (`CONFIG_JKP_UI_ASSETS`) | the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: on the XIAO, the Sharp LS013B7DH03 (`sharp,ls0xx`) on SPIM22 (SCLK P1.03, SI P1.07, SCS P1.08, DISP P1.30, EXTCOMIN P1.29 at 60 Hz); on native_sim a dummy display (`zephyr,dummy-dc`), or an SDL window with `display_sim.conf` and `display_sim.overlay`; set to 1 bit per pixel (`PIXEL_FORMAT_MONO01`) before `lvgl_init()` (`CONFIG_LV_Z_AUTO_INIT=n`); thread priority 8 |

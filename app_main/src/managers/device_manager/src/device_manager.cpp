@@ -1,0 +1,195 @@
+/**
+ * @file device_manager.cpp
+ * @brief The device manager's plumbing: a zbus listener and a deadline timer
+ *        feeding its event queue, and the thread that hands events to
+ *        device_model::Device and publishes its mode and actions.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "device_manager.hpp"
+
+#include "channels.hpp"
+#include "device_model.hpp"
+#include "gesture.hpp"
+
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/zbus/zbus.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <fw/queue_ref.hpp>
+#include <optional>
+#include <type_traits>
+
+LOG_MODULE_REGISTER( device_manager, CONFIG_APP_DEVICE_MANAGER_LOG_LEVEL );
+
+namespace
+{
+
+struct Event {
+    enum class Type : std::uint8_t {
+        gesture,     // a button gesture (gesture)
+        usb,         // a battery reading (active: external power)
+        calibrating, // the calibration state changed (active: measuring a point)
+        deadline,    // the deadline timer
+    };
+
+    Type type;
+    gesture::Gesture gesture;
+    bool active;
+};
+
+static_assert( std::is_trivially_copyable_v<Event>, "events are copied through a k_msgq" );
+
+} // namespace
+
+// NOLINTNEXTLINE(modernize-avoid-c-arrays): the Zephyr macro declares the queue's buffer.
+K_MSGQ_DEFINE( device_manager_events_msgq, sizeof( Event ), CONFIG_APP_DEVICE_MANAGER_QUEUE_DEPTH, alignof( Event ) );
+
+namespace
+{
+
+using device_model::Action;
+using device_model::Device;
+
+constinit fw::QueueRef<Event> events{ device_manager_events_msgq };
+constinit std::atomic<std::uint32_t> dropped_events{ 0 };
+
+Device &model()
+{
+    static Device instance{ { .settle = std::chrono::milliseconds{ CONFIG_APP_DEVICE_MANAGER_SETTLE_MS } } };
+    return instance;
+}
+
+std::chrono::milliseconds now()
+{
+    return std::chrono::milliseconds{ k_uptime_get() };
+}
+
+/** @brief Queue @p event without waiting: from the timer (interrupt context) and zbus listeners. */
+void post( const Event &event )
+{
+    if( !events.put( event, K_NO_WAIT ) ) {
+        dropped_events.fetch_add( 1, std::memory_order_relaxed );
+    }
+}
+
+void on_deadline_timer( k_timer * /*timer*/ )
+{
+    post( { .type = Event::Type::deadline } );
+}
+
+/**
+ * @brief zbus listener: runs in the publisher's thread with the channel locked,
+ *        so it only copies the message into the event queue and returns.
+ */
+void on_message( const zbus_channel *chan )
+{
+    if( channels::button.is( chan ) ) {
+        post( { .type = Event::Type::gesture, .gesture = channels::button.const_msg().gesture } );
+    } else if( channels::battery.is( chan ) ) {
+        post( { .type = Event::Type::usb, .active = channels::battery.const_msg().status.external_power } );
+    } else if( channels::calibration_state.is( chan ) ) {
+        auto const measuring = channels::calibration_state.const_msg().status == channels::CalibrationStatus::measuring;
+        post( { .type = Event::Type::calibrating, .active = measuring } );
+    }
+}
+
+} // namespace
+
+K_TIMER_DEFINE( device_manager_deadline_timer, on_deadline_timer, nullptr );
+
+ZBUS_LISTENER_DEFINE( device_manager_listener, on_message );
+ZBUS_CHAN_ADD_OBS( button_chan, device_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( battery_chan, device_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( calibration_state_chan, device_manager_listener, 0 );
+
+namespace
+{
+
+void schedule_deadline()
+{
+    auto const due = model().deadline();
+    if( !due ) {
+        k_timer_stop( &device_manager_deadline_timer );
+        return;
+    }
+
+    auto const wait = std::max( *due - now(), std::chrono::milliseconds{ 0 } );
+    k_timer_start( &device_manager_deadline_timer, K_MSEC( wait.count() ), K_NO_WAIT );
+}
+
+std::optional<Action> handle( const Event &event )
+{
+    switch( event.type ) {
+    case Event::Type::gesture:
+        return model().on_gesture( event.gesture );
+    case Event::Type::usb:
+        return model().on_usb( event.active );
+    case Event::Type::calibrating:
+        model().on_calibrating( event.active );
+        return std::nullopt;
+    case Event::Type::deadline:
+        return model().on_deadline( now() );
+    }
+
+    return std::nullopt;
+}
+
+void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
+{
+    auto mode = model().mode();
+    while( true ) {
+        auto event = events.get( K_FOREVER );
+        if( !event ) {
+            continue;
+        }
+
+        if( auto const action = handle( *event ) ) {
+            LOG_INF( "action %u", static_cast<unsigned>( *action ) );
+            if( auto ret = channels::device_action.publish( { .action = *action }, channels::lock_timeout ); !ret ) {
+                LOG_ERR( "action publish failed: %d", fw::err::to_zephyr( ret.error() ) );
+            }
+        }
+
+        if( model().mode() != mode ) {
+            mode = model().mode();
+            LOG_INF( "mode %u", static_cast<unsigned>( mode ) );
+            if( auto ret = channels::device_mode.publish( { .mode = mode }, channels::lock_timeout ); !ret ) {
+                LOG_ERR( "mode publish failed: %d", fw::err::to_zephyr( ret.error() ) );
+            }
+        }
+
+        schedule_deadline();
+        if( auto const dropped = dropped_events.exchange( 0, std::memory_order_relaxed ); dropped != 0 ) {
+            LOG_WRN( "event queue full, %u events dropped", static_cast<unsigned>( dropped ) );
+        }
+    }
+}
+
+} // namespace
+
+// Created suspended; start() runs it once the power manager has read the battery.
+// NOLINTNEXTLINE(modernize-avoid-c-arrays): the Zephyr macro declares the thread's stack.
+K_THREAD_DEFINE( device_manager_thread, CONFIG_APP_DEVICE_MANAGER_STACK_SIZE, run, nullptr, nullptr, nullptr, CONFIG_APP_DEVICE_MANAGER_PRIORITY, 0,
+                 SYS_FOREVER_MS );
+
+namespace device_manager
+{
+
+void start()
+{
+    model().start( now() );
+    if( auto const battery = channels::battery.read( channels::lock_timeout ) ) {
+        static_cast<void>( model().on_usb( battery->status.external_power ) );
+    }
+
+    schedule_deadline();
+    k_thread_start( device_manager_thread );
+}
+
+} // namespace device_manager

@@ -123,7 +123,9 @@ void on_message( const zbus_channel *chan )
         auto const &battery = channels::battery.const_msg();
         post( Event::battery_reading( { .percent = battery.percent, .external_power = battery.status.external_power } ) );
     } else if( channels::button.is( chan ) ) {
-        post( Event::button_gesture( channels::button.const_msg().gesture ) );
+        post( Event::of( Event::Type::button ) );
+    } else if( channels::device_action.is( chan ) && channels::device_action.const_msg().action == device_model::Action::power_off ) {
+        post( Event::of( Event::Type::power_off ) );
     }
 }
 
@@ -140,6 +142,7 @@ ZBUS_CHAN_ADD_OBS( measurement_state_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( pull_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( battery_chan, power_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( button_chan, power_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( device_action_chan, power_manager_listener, 0 );
 
 namespace
 {
@@ -182,7 +185,10 @@ fw::Result<> handle( const Event &event )
         activity().on_external_power( event.reading.external_power );
         return indicator().on_battery( event.reading.percent );
     case Event::Type::button:
-        return activity().on_button( event.gesture );
+        activity().on_button();
+        return {};
+    case Event::Type::power_off:
+        return activity().on_power_off();
     }
 
     return {};

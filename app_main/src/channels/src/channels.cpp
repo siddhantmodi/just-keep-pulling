@@ -24,3 +24,6 @@ ZBUS_CHAN_DEFINE( calibration_state_chan, channels::CalibrationState, nullptr, n
 ZBUS_CHAN_DEFINE( pull_chan, channels::Pull, nullptr, nullptr, ZBUS_OBSERVERS_EMPTY, ZBUS_MSG_INIT( 0.0F ) );
 // An event, never read back, so the initial value is only a placeholder.
 ZBUS_CHAN_DEFINE( button_chan, channels::Button, nullptr, nullptr, ZBUS_OBSERVERS_EMPTY, ZBUS_MSG_INIT( gesture::Gesture::single ) );
+ZBUS_CHAN_DEFINE( device_mode_chan, channels::DeviceMode, nullptr, nullptr, ZBUS_OBSERVERS_EMPTY, ZBUS_MSG_INIT( device_model::Mode::booting ) );
+// An event, never read back, so the initial value is only a placeholder.
+ZBUS_CHAN_DEFINE( device_action_chan, channels::DeviceAction, nullptr, nullptr, ZBUS_OBSERVERS_EMPTY, ZBUS_MSG_INIT( device_model::Action::tare ) );

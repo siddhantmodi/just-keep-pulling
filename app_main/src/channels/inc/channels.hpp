@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "device_model.hpp"
 #include "gesture.hpp"
 #include "progressor.hpp"
 
@@ -77,10 +78,20 @@ struct Battery {
     std::uint8_t percent; // state of charge, from the fuel gauge
 };
 
+/** @brief The device's mode, published by the device manager when it changes. */
+struct DeviceMode {
+    device_model::Mode mode;
+};
+
+/** @brief Something the device does, published by the device manager as it happens. */
+struct DeviceAction {
+    device_model::Action action;
+};
+
 } // namespace channels
 
 ZBUS_CHAN_DECLARE( progressor_command_chan, ble_chan, measurement_state_chan, battery_chan, config_command_chan, calibration_state_chan, pull_chan,
-                   button_chan );
+                   button_chan, device_mode_chan, device_action_chan );
 
 namespace channels
 {
@@ -107,5 +118,8 @@ inline constexpr fw::ChannelRef<CalibrationState> calibration_state{ calibration
 inline constexpr fw::ChannelRef<Pull> pull{ pull_chan };
 /** @brief Each button gesture as it happens. */
 inline constexpr fw::ChannelRef<Button> button{ button_chan };
+inline constexpr fw::ChannelRef<DeviceMode> device_mode{ device_mode_chan };
+/** @brief tare and toggle_unit for the measurement manager, the hold for the display, power_off for the power manager. */
+inline constexpr fw::ChannelRef<DeviceAction> device_action{ device_action_chan };
 
 } // namespace channels

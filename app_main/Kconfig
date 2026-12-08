@@ -18,6 +18,7 @@ rsource "src/services/button_svc/Kconfig"
 endmenu
 
 menu "Managers"
+rsource "src/managers/device_manager/Kconfig"
 rsource "src/managers/measurement_manager/Kconfig"
 rsource "src/managers/power_manager/Kconfig"
 rsource "src/managers/ui_manager/Kconfig"

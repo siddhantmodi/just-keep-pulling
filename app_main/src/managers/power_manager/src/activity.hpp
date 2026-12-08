@@ -8,8 +8,9 @@
  * measurement and button gestures are activity: a measurement nobody pulls on
  * idles like any connection. After the idle timeout (longer while a client is
  * connected), the client is disconnected and, at the next check, the device
- * powers off: the PMIC's ship mode, left by the button or USB. A completed long
- * press powers off as soon as the client has disconnected, and nothing cancels it.
+ * powers off: the PMIC's ship mode, left by the button or USB. The device's
+ * power off (a long press) powers off as soon as the client has disconnected,
+ * and nothing cancels it.
  * On USB power neither happens: the device is charging.
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -19,7 +20,6 @@
 
 #include "ble_svc.hpp"
 #include "gauge.hpp"
-#include "gesture.hpp"
 #include "pmic_svc.hpp"
 #include "progressor.hpp"
 
@@ -58,8 +58,11 @@ public:
     /** @brief From each battery reading: unplugging is activity. */
     void on_external_power( bool present );
 
-    /** @brief Any gesture is activity; a completed long press powers off. Fails only if powering off fails. */
-    [[nodiscard]] fw::Result<> on_button( gesture::Gesture gesture );
+    /** @brief Any gesture is activity. */
+    void on_button();
+
+    /** @brief The device asks to power off. Fails only if powering off fails. */
+    [[nodiscard]] fw::Result<> on_power_off();
 
     /** @brief Every activity_check_interval: count idle time, and act on the timeout. Fails only if powering off fails. */
     [[nodiscard]] fw::Result<> check();
@@ -81,7 +84,7 @@ private:
     bool connected_{ false };
     bool external_power_{ false };
     bool disconnecting_{ false }; // idle: the client was asked to disconnect; power off at the next check
-    bool powering_off_{ false };  // long press: power off on the disconnection, or at the next check
+    bool powering_off_{ false };  // asked to: power off on the disconnection, or at the next check
 };
 
 } // namespace power_manager

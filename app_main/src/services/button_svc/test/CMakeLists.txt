@@ -11,6 +11,7 @@ target_compile_options(app PRIVATE -Werror)
 # gpio-keys on one of native_sim's emulated GPIOs.
 target_include_directories(app PRIVATE
     ../../../channels/inc
+    ../../../modules/device_model/inc
     ../../../modules/gesture/inc
     ../../../modules/progressor/inc
 )

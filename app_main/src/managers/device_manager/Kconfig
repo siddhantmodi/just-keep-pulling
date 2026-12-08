@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config APP_DEVICE_MANAGER
+	bool "Device manager"
+	depends on ZBUS
+	help
+	  Thread that runs the device model: the device's mode, and what the
+	  button's gestures do. Publishes the mode (channels::device_mode) and
+	  the actions for the other managers (channels::device_action). The
+	  same with or without a display.
+
+if APP_DEVICE_MANAGER
+
+config APP_DEVICE_MANAGER_STACK_SIZE
+	int "Device manager thread stack size"
+	default 1024
+
+config APP_DEVICE_MANAGER_PRIORITY
+	int "Device manager thread priority"
+	default 6
+	help
+	  Above the power manager: a gesture's action shouldn't wait for a
+	  battery check.
+
+config APP_DEVICE_MANAGER_QUEUE_DEPTH
+	int "Device manager event queue depth"
+	default 8
+	help
+	  Events waiting for the manager thread. When full, new events are
+	  dropped (and counted) rather than blocking the publisher.
+
+config APP_DEVICE_MANAGER_SETTLE_MS
+	int "Load cell settling time after boot (ms)"
+	default 1200
+	help
+	  The boot tare waits this long after start; the display shows its
+	  intro meanwhile.
+
+endif # APP_DEVICE_MANAGER
+
+module = APP_DEVICE_MANAGER
+module-str = device_manager
+source "subsys/logging/Kconfig.template.log_config"
