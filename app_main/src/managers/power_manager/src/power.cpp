@@ -27,17 +27,6 @@ fw::Result<> Power::check()
     }
 
     checked_ = true;
-    return state_ == State::powering_off ? power_off() : check_battery();
-}
-
-void Power::monitor()
-{
-    state_ = State::monitoring;
-    next_check_ = check_interval;
-}
-
-fw::Result<> Power::check_battery()
-{
     auto status = pmic_.read_battery();
     if( !status ) {
         monitor();
@@ -81,21 +70,15 @@ fw::Result<> Power::check_battery()
         LOG_WRN( "low-power warning not sent: %d", fw::err::to_zephyr( ret.error() ) );
     }
 
-    state_ = State::powering_off;
-    next_check_ = warning_delay;
+    shutdown_.start( channels::PowerStatus::battery_low );
+    monitor();
     return {};
 }
 
-fw::Result<> Power::power_off()
+void Power::monitor()
 {
-    if( auto saved = gauge_.save(); !saved ) {
-        LOG_WRN( "fuel gauge state not saved: %d", fw::err::to_zephyr( saved.error() ) );
-    }
-
-    auto ret = pmic_.ship_mode();
-    // Still running: ship mode failed, or this board stays powered (native_sim).
-    monitor();
-    return ret;
+    state_ = State::monitoring;
+    next_check_ = check_interval;
 }
 
 } // namespace power_manager

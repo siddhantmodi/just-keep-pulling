@@ -8,4 +8,5 @@ target_sources(app PRIVATE
     src/indicator.cpp
     src/power.cpp
     src/power_manager.cpp
+    src/shutdown.cpp
 )

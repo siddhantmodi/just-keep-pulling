@@ -139,8 +139,8 @@ Tests construct a fresh instance per test with mocks: no singleton reset, no lin
 | `measurement_manager` | `load_cell_svc::load_cell()`, `ble_svc::client()`, `identity_svc::identity()`, channels `progressor_command`, `config_command`, `ble` and `device_action` (in), `measurement_state`, `calibration_state`, `tare_state`, `pull` and `force` (out), `battery` (read) |
 | `led_svc` | `status-led-red`, `status-led-green`, `status-led-blue` (PWM on the XIAO, GPIO on native_sim) |
 | `button_svc` | the `jkp,button` chosen input device, channel `button` (out) |
-| `device_manager` | channels `button`, `battery`, `calibration_state` and `tare_state` (in), `device_mode` and `device_action` (out) |
-| `power_manager` | `pmic_svc::pmic()`, `led_svc::led()`, `ble_svc::client()`, settings key `power/gauge`, channel `battery` (out, and in for the LED), channels `progressor_command`, `config_command`, `ble`, `measurement_state`, `pull`, `button` and `device_action` (in) |
+| `device_manager` | channels `button`, `battery`, `calibration_state`, `tare_state` and `power_state` (in), `device_mode` and `device_action` (out) |
+| `power_manager` | `pmic_svc::pmic()`, `led_svc::led()`, `ble_svc::client()`, settings key `power/gauge`, channels `battery` (out, and in for the LED) and `power_state` (out), channels `progressor_command`, `config_command`, `ble`, `measurement_state`, `pull`, `button` and `device_action` (in) |
 | `ui_manager` | LVGL, the `zephyr,display` chosen node, the UI assets in `ui/lvgl`, settings key `ui/unit`, channels `device_mode`, `device_action`, `ble`, `battery`, `calibration_state`, `tare_state` and `force` (in) |
 | `debug_shell` | `identity_svc::identity()`, `load_cell_svc::load_cell()` (the thread-safe sample rate only), channel `battery` (read), channels `progressor_command` and `config_command` (out) |
 | `emulated_load` | `load-cell-adc` (the ADS1220 emulator), `sw0` (the user button) |

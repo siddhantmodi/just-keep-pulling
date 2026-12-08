@@ -17,6 +17,7 @@
 
 #include <zephyr/zbus/zbus.h>
 
+#include <chrono>
 #include <cstdint>
 #include <fw/channel_ref.hpp>
 #include <hal/battery_charger.hpp>
@@ -95,6 +96,24 @@ struct Force {
     float peak_kg;
 };
 
+/** @brief What the power manager is about to do, for the device and the display. */
+enum class PowerStatus : std::uint8_t {
+    on,               // at boot, when activity cancels the warning, and when USB stops a power-off
+    auto_off_warning, // auto-off in auto_off_warning_time, unless there's activity
+    powering_off,     // by the button or auto-off: ship mode in power_off_grace or more
+    battery_low,      // ship mode in battery_low_grace or more
+    power_off_failed, // ship mode failed: still on
+};
+
+struct PowerState {
+    PowerStatus status;
+};
+
+inline constexpr std::chrono::seconds auto_off_warning_time{ 10 };
+/** @brief Time for the display's last screens before ship mode. */
+inline constexpr std::chrono::milliseconds power_off_grace{ 600 };
+inline constexpr std::chrono::milliseconds battery_low_grace{ 3'100 };
+
 /** @brief The device's mode, published by the device manager when it changes. */
 struct DeviceMode {
     device_model::Mode mode;
@@ -108,7 +127,7 @@ struct DeviceAction {
 } // namespace channels
 
 ZBUS_CHAN_DECLARE( progressor_command_chan, ble_chan, measurement_state_chan, battery_chan, config_command_chan, calibration_state_chan, pull_chan,
-                   button_chan, device_mode_chan, device_action_chan, force_chan, tare_state_chan );
+                   button_chan, device_mode_chan, device_action_chan, force_chan, tare_state_chan, power_state_chan );
 
 namespace channels
 {
@@ -142,5 +161,7 @@ inline constexpr fw::ChannelRef<DeviceMode> device_mode{ device_mode_chan };
 inline constexpr fw::ChannelRef<Force> force{ force_chan };
 /** @brief tare for the measurement manager, toggle_unit and the hold for the display, power_off for the power manager. */
 inline constexpr fw::ChannelRef<DeviceAction> device_action{ device_action_chan };
+/** @brief Published by the power manager as its state changes. */
+inline constexpr fw::ChannelRef<PowerState> power_state{ power_state_chan };
 
 } // namespace channels

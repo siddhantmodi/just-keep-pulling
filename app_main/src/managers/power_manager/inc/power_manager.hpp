@@ -2,18 +2,20 @@
  * @file power_manager.hpp
  * @brief Power manager public API.
  *
- * The power manager thread reads the battery every 30 s and publishes it on
+ * The power manager thread reads the battery every 5 s and publishes it on
  * channels::battery. A low battery (3.3 V or less, not charging and no USB
  * power, confirmed by a second reading) is announced to the client with the
- * Progressor low-power warning, then the PMIC enters ship mode, as Crimpdeq
- * sleeps. It is the only caller of pmic_svc.
+ * Progressor low-power warning and on channels::power_state, then the PMIC
+ * enters ship mode, as Crimpdeq sleeps. It is the only caller of pmic_svc.
  *
  * It also tracks inactivity (commands, configuration requests, connections,
  * a measurement starting or stopping, pulls during a measurement and button
- * gestures are activity): after 5 minutes idle, or 10 with a client
- * connected, it disconnects the client and the PMIC enters ship mode, which
- * the button or USB ends. A long press powers off the same way. Neither
- * happens on USB power.
+ * gestures are activity): it warns 10 s before 5 minutes idle, or 10 with a
+ * client connected, then powers off, as a long press does. Powering off waits
+ * a grace for the display, disconnects the client and enters ship mode, which
+ * the button or USB ends; USB coming first stops it, and if the device is
+ * still on after ship mode, it publishes power_off_failed. Idle and the long
+ * press do nothing on USB power.
  *
  * And it drives the status LED, as Crimpdeq: blue without a client, green
  * with one, red blinking on a low battery.

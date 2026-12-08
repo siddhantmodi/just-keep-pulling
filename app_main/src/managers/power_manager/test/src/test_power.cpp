@@ -1,6 +1,6 @@
 /**
  * @file test_power.cpp
- * @brief Unit tests of power_manager::Power against a mocked PMIC, client and fuel gauge, with real zbus channels and settings.
+ * @brief Unit tests of power_manager::Power against a mocked PMIC, client and fuel gauge, with a real Shutdown, zbus channels and settings.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -9,6 +9,8 @@
 #include "mock_client.hpp"
 #include "mock_pmic.hpp"
 #include "power.hpp"
+#include "power_states.hpp"
+#include "shutdown.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -25,6 +27,7 @@ namespace
 {
 
 using namespace std::chrono_literals;
+using channels::PowerStatus;
 using testing::_;
 using testing::NiceMock;
 using testing::Return;
@@ -56,13 +59,24 @@ protected:
     void SetUp() override
     {
         ASSERT_TRUE( fw::settings::init() );
+        static_cast<void>( published_power_states() ); // from earlier tests
+    }
+
+    /** @brief Two low readings: confirmed. */
+    void confirm_low()
+    {
+        battery_reads( low );
+        EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
+        ASSERT_TRUE( power_.check() );
+        ASSERT_TRUE( power_.check() );
     }
 
     StrictMock<pmic_svc::MockPmic> pmic_;
     NiceMock<ble_svc::MockClient> client_;
     NiceMock<hal::mocks::MockFuelGauge> fuel_;
     power_manager::Gauge gauge_{ fuel_ };
-    power_manager::Power power_{ pmic_, client_, gauge_ };
+    power_manager::Shutdown shutdown_{ pmic_, client_, gauge_ };
+    power_manager::Power power_{ pmic_, client_, gauge_, shutdown_ };
     std::vector<std::vector<std::uint8_t>> sent_;
 };
 
@@ -141,6 +155,7 @@ TEST_F( PowerTest, ALowReadingIsConfirmedSoon )
 
     EXPECT_EQ( power_.next_check(), power_manager::confirm_delay );
     EXPECT_TRUE( sent_.empty() );
+    EXPECT_FALSE( shutdown_.active() );
 }
 
 TEST_F( PowerTest, ARecoveredReadingCancelsTheConfirmation )
@@ -155,63 +170,40 @@ TEST_F( PowerTest, ARecoveredReadingCancelsTheConfirmation )
     ASSERT_TRUE( power_.check() ); // no ship mode: StrictMock would fail
 }
 
-TEST_F( PowerTest, AConfirmedLowBatteryWarnsTheClientThenEntersShipMode )
+TEST_F( PowerTest, AConfirmedLowBatteryWarnsTheClientAndPowersOff )
 {
-    battery_reads( low );
-    EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
-
-    ASSERT_TRUE( power_.check() );
-    ASSERT_TRUE( power_.check() );
+    confirm_low();
 
     ASSERT_EQ( sent_.size(), 1U );
     EXPECT_EQ( sent_[0], ( std::vector<std::uint8_t>{ 0x04, 0x00 } ) ); // code, zero length
-    EXPECT_EQ( power_.next_check(), power_manager::warning_delay );
-
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( power_.check() );
-}
-
-TEST_F( PowerTest, SavesTheGaugeBeforeShipMode )
-{
-    battery_reads( low );
-    EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
-    ON_CALL( fuel_, state_size() ).WillByDefault( Return( 4 ) );
-    ASSERT_TRUE( power_.check() );
-    ASSERT_TRUE( power_.check() );
-
-    testing::InSequence const in_order;
-    EXPECT_CALL( fuel_, save_state( _ ) ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( power_.check() );
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::battery_low } );
+    EXPECT_TRUE( shutdown_.active() );
+    EXPECT_EQ( power_.next_check(), power_manager::check_interval );
 }
 
 TEST_F( PowerTest, PowersOffWithoutAClient )
 {
-    battery_reads( low );
-    EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
     ON_CALL( client_, send_progressor( _ ) ).WillByDefault( Return( std::unexpected( std::errc::not_connected ) ) );
+    confirm_low();
 
-    ASSERT_TRUE( power_.check() );
-    ASSERT_TRUE( power_.check() );
-
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( power_.check() );
+    EXPECT_TRUE( shutdown_.active() );
 }
 
-TEST_F( PowerTest, AFailedShipModeGoesBackToMonitoring )
+TEST_F( PowerTest, TriesAgainAfterAFailedPowerOff )
 {
-    battery_reads( low );
-    EXPECT_CALL( pmic_, read_battery() ).Times( 3 );
-    ASSERT_TRUE( power_.check() );
-    ASSERT_TRUE( power_.check() );
+    confirm_low();
+    EXPECT_CALL( pmic_, read_battery() ); // still low, no USB
+    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( std::unexpected( std::errc::not_connected ) ) );
     EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
+    ASSERT_FALSE( shutdown_.check() );
+    static_cast<void>( published_power_states() );
 
-    EXPECT_EQ( power_.check(), std::unexpected( std::errc::io_error ) );
-    EXPECT_EQ( power_.next_check(), power_manager::check_interval );
-
-    // Starts over: the next low reading is confirmed again before powering off.
+    // Confirmed again before powering off.
+    EXPECT_CALL( pmic_, read_battery() ).Times( 2 );
     ASSERT_TRUE( power_.check() );
-    EXPECT_EQ( power_.next_check(), power_manager::confirm_delay );
+    EXPECT_FALSE( shutdown_.active() );
+    ASSERT_TRUE( power_.check() );
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::battery_low } );
 }
 
 TEST_F( PowerTest, ChargingNeverPowersOff )
@@ -225,6 +217,7 @@ TEST_F( PowerTest, ChargingNeverPowersOff )
     }
 
     EXPECT_TRUE( sent_.empty() );
+    EXPECT_FALSE( shutdown_.active() );
 }
 
 } // namespace

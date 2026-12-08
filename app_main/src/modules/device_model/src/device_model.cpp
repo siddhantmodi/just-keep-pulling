@@ -103,9 +103,9 @@ void Device::on_calibrating( bool active ) noexcept
     calibrating_ = active;
 }
 
-void Device::on_auto_off_warning( bool active ) noexcept
+void Device::on_auto_off_warning() noexcept
 {
-    warning_ = active;
+    warning_ = true;
 }
 
 void Device::on_update_started() noexcept
@@ -124,7 +124,16 @@ void Device::on_update_finished( bool ok ) noexcept
 void Device::on_powering_off() noexcept
 {
     mode_ = Mode::powering_off;
+    warning_ = false;
     drop_gestures();
+}
+
+void Device::on_power_on() noexcept
+{
+    warning_ = false;
+    if( mode_ == Mode::powering_off ) {
+        mode_ = usb_ ? Mode::charging : Mode::normal;
+    }
 }
 
 std::optional<Action> Device::on_deadline( std::chrono::milliseconds now ) noexcept

@@ -23,6 +23,7 @@ struct Event {
     enum class Type : std::uint8_t {
         battery_check,     // battery timer
         activity_check,    // activity timer
+        shutdown_check,    // shutdown timer
         command,           // the client wrote a command (opcode)
         configuration,     // the client wrote a configuration request (calibration, sample rate)
         ble,               // a client connected or disconnected (active)

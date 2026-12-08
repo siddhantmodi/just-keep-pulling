@@ -11,8 +11,10 @@
 #pragma once
 
 #include "ble_svc.hpp"
+#include "channels.hpp"
 #include "gauge.hpp"
 #include "pmic_svc.hpp"
+#include "shutdown.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -31,6 +33,7 @@ inline constexpr std::chrono::milliseconds check_interval{ 5'000 };
 inline constexpr std::chrono::milliseconds confirm_delay{ 1'000 };
 /** @brief Time for the low-power warning to reach the client before power goes (Crimpdeq's). */
 inline constexpr std::chrono::milliseconds warning_delay{ 500 };
+static_assert( channels::battery_low_grace >= warning_delay );
 
 /** @brief Whether @p status calls for powering off: low, and nothing charging or powering the device. */
 [[nodiscard]] constexpr bool is_low( const hal::BatteryStatus &status ) noexcept
@@ -41,17 +44,18 @@ inline constexpr std::chrono::milliseconds warning_delay{ 500 };
 class Power
 {
 public:
-    constexpr Power( pmic_svc::IPmic &pmic, ble_svc::IClient &client, Gauge &gauge ) noexcept
+    constexpr Power( pmic_svc::IPmic &pmic, ble_svc::IClient &client, Gauge &gauge, Shutdown &shutdown ) noexcept
         : pmic_{ pmic }
         , client_{ client }
         , gauge_{ gauge }
+        , shutdown_{ shutdown }
     {
     }
 
-    /** @brief Read the battery, feed the fuel gauge, publish both, and act on a low reading. */
+    /** @brief Read the battery, feed the fuel gauge, publish both, and power off on a confirmed low reading. */
     [[nodiscard]] fw::Result<> check();
 
-    /** @brief When to check the battery next: the interval, or sooner to confirm a low reading or power off. */
+    /** @brief When to check the battery next: the interval, or sooner to confirm a low reading. */
     [[nodiscard]] std::chrono::milliseconds next_check() const noexcept
     {
         return next_check_;
@@ -61,16 +65,14 @@ private:
     enum class State : std::uint8_t {
         monitoring,
         confirming_low, // one low reading so far
-        powering_off,   // warning sent; ship mode at the next check
     };
 
-    fw::Result<> check_battery();
-    fw::Result<> power_off();
     void monitor();
 
     pmic_svc::IPmic &pmic_;
     ble_svc::IClient &client_;
     Gauge &gauge_;
+    Shutdown &shutdown_;
     State state_{ State::monitoring };
     std::chrono::milliseconds next_check_{ check_interval };
     bool checked_{ false };

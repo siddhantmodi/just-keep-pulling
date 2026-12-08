@@ -120,6 +120,41 @@ TEST_F( DeviceModelNormalTest, GesturesAreIgnoredWhilePoweringOff )
     EXPECT_EQ( device_.on_gesture( Gesture::long_started ), std::nullopt );
 }
 
+TEST_F( DeviceModelNormalTest, AStoppedPowerOffGoesBackToNormal )
+{
+    device_.on_powering_off();
+    device_.on_power_on();
+
+    EXPECT_EQ( device_.mode(), Mode::normal );
+    EXPECT_EQ( device_.on_gesture( Gesture::single ), Action::tare );
+}
+
+TEST_F( DeviceModelNormalTest, AStoppedPowerOffGoesBackToChargingOnUsb )
+{
+    device_.on_powering_off();
+    ASSERT_EQ( device_.on_usb( true ), std::nullopt );
+    device_.on_power_on();
+
+    EXPECT_EQ( device_.mode(), Mode::charging );
+}
+
+TEST_F( DeviceModelNormalTest, AStoppedAutoOffTakesGesturesAgain )
+{
+    device_.on_auto_off_warning();
+    device_.on_powering_off();
+    device_.on_power_on();
+
+    EXPECT_EQ( device_.on_gesture( Gesture::single ), Action::tare );
+}
+
+TEST_F( DeviceModelNormalTest, PowerOnOnlyEndsPoweringOff )
+{
+    device_.on_update_started();
+    device_.on_power_on();
+
+    EXPECT_EQ( device_.mode(), Mode::updating );
+}
+
 // Ignored gestures
 
 TEST_F( DeviceModelNormalTest, GesturesAreIgnoredWhileCharging )
@@ -205,18 +240,26 @@ TEST_F( DeviceModelNormalTest, GesturesActOnceTheTareFinishes )
 
 TEST_F( DeviceModelNormalTest, PressDuringTheWarningIsConsumed )
 {
-    device_.on_auto_off_warning( true );
+    device_.on_auto_off_warning();
 
     EXPECT_EQ( device_.on_gesture( Gesture::single ), std::nullopt );
 }
 
 TEST_F( DeviceModelNormalTest, LongPressDuringTheWarningIsConsumed )
 {
-    device_.on_auto_off_warning( true );
+    device_.on_auto_off_warning();
     ASSERT_EQ( device_.on_gesture( Gesture::long_started ), std::nullopt );
-    device_.on_auto_off_warning( false );
+    device_.on_power_on();
 
     EXPECT_EQ( device_.on_gesture( Gesture::long_completed ), std::nullopt );
+}
+
+TEST_F( DeviceModelNormalTest, PowerOnEndsTheWarning )
+{
+    device_.on_auto_off_warning();
+    device_.on_power_on();
+
+    EXPECT_EQ( device_.on_gesture( Gesture::single ), Action::tare );
 }
 
 // USB

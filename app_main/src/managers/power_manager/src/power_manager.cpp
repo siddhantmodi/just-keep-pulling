@@ -2,8 +2,9 @@
  * @file power_manager.cpp
  * @brief The power manager's plumbing: timers and a zbus listener feeding its
  *        event queue, and the thread that hands events to power_manager::Power
- *        (battery) and power_manager::Activity (inactivity). The fuel gauge is
- *        Nordic's library where it is built, else the voltage curve (native_sim).
+ *        (battery), power_manager::Activity (inactivity) and
+ *        power_manager::Shutdown, which both start. The fuel gauge is Nordic's
+ *        library where it is built, else the voltage curve (native_sim).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -19,6 +20,7 @@
 #include "led_svc.hpp"
 #include "pmic_svc.hpp"
 #include "power.hpp"
+#include "shutdown.hpp"
 
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
@@ -29,6 +31,7 @@
 #include <chrono>
 #include <cstdint>
 #include <fw/queue_ref.hpp>
+#include <optional>
 #if defined( CONFIG_NRF_FUEL_GAUGE )
 #include <hal/zephyr/nrf_fuel_gauge.hpp>
 #else
@@ -60,9 +63,15 @@ constinit power_manager::CurveGauge fuel_gauge{};
 constinit power_manager::Gauge gauge{ fuel_gauge };
 
 /** @brief The production logic, built on first use: its dependencies come from other files, so it cannot be constinit. */
+power_manager::Shutdown &shutdown()
+{
+    static power_manager::Shutdown instance{ pmic_svc::pmic(), ble_svc::client(), gauge };
+    return instance;
+}
+
 power_manager::Power &power()
 {
-    static power_manager::Power instance{ pmic_svc::pmic(), ble_svc::client(), gauge };
+    static power_manager::Power instance{ pmic_svc::pmic(), ble_svc::client(), gauge, shutdown() };
     return instance;
 }
 
@@ -74,9 +83,7 @@ power_manager::Indicator &indicator()
 
 power_manager::Activity &activity()
 {
-    static power_manager::Activity instance{ pmic_svc::pmic(),
-                                             ble_svc::client(),
-                                             gauge,
+    static power_manager::Activity instance{ shutdown(),
                                              { .disconnected = std::chrono::seconds{ CONFIG_APP_POWER_MANAGER_IDLE_TIMEOUT_S },
                                                .connected = std::chrono::seconds{ CONFIG_APP_POWER_MANAGER_CONNECTED_IDLE_TIMEOUT_S } } };
     return instance;
@@ -84,6 +91,7 @@ power_manager::Activity &activity()
 
 constinit fw::QueueRef<Event> events{ power_manager_events_msgq };
 constinit std::atomic<std::uint32_t> dropped_events{ 0 };
+constinit bool pmic_started{ false }; // set by start() before the thread runs
 
 /** @brief Queue @p event without waiting: from timers (interrupt context) and zbus listeners. */
 void post( const Event &event )
@@ -101,6 +109,11 @@ void on_battery_timer( k_timer * /*timer*/ )
 void on_activity_timer( k_timer * /*timer*/ )
 {
     post( Event::of( Event::Type::activity_check ) );
+}
+
+void on_shutdown_timer( k_timer * /*timer*/ )
+{
+    post( Event::of( Event::Type::shutdown_check ) );
 }
 
 /**
@@ -133,6 +146,7 @@ void on_message( const zbus_channel *chan )
 
 K_TIMER_DEFINE( power_manager_battery_timer, on_battery_timer, nullptr );
 K_TIMER_DEFINE( power_manager_activity_timer, on_activity_timer, nullptr );
+K_TIMER_DEFINE( power_manager_shutdown_timer, on_shutdown_timer, nullptr );
 
 ZBUS_LISTENER_DEFINE( power_manager_listener, on_message );
 ZBUS_CHAN_ADD_OBS( progressor_command_chan, power_manager_listener, 0 );
@@ -152,6 +166,15 @@ void schedule_battery_check()
     k_timer_start( &power_manager_battery_timer, K_MSEC( power().next_check().count() ), K_NO_WAIT );
 }
 
+void schedule_shutdown_check()
+{
+    if( auto const next = shutdown().next_check() ) {
+        k_timer_start( &power_manager_shutdown_timer, K_MSEC( next->count() ), K_NO_WAIT );
+    } else {
+        k_timer_stop( &power_manager_shutdown_timer );
+    }
+}
+
 fw::Result<> handle( const Event &event )
 {
     switch( event.type ) {
@@ -162,7 +185,10 @@ fw::Result<> handle( const Event &event )
         return ret;
     }
     case Event::Type::activity_check:
-        return activity().check();
+        activity().check();
+        return {};
+    case Event::Type::shutdown_check:
+        return shutdown().check();
     case Event::Type::command:
         activity().on_command( event.opcode );
         return {};
@@ -170,11 +196,9 @@ fw::Result<> handle( const Event &event )
         activity().on_configuration();
         return {};
     case Event::Type::ble:
-    {
-        auto powered = activity().on_client_connection( event.active );
-        auto shown = indicator().on_client_connection( event.active );
-        return powered ? shown : powered;
-    }
+        activity().on_client_connection( event.active );
+        shutdown().on_client_connection( event.active );
+        return indicator().on_client_connection( event.active );
     case Event::Type::measurement_state:
         activity().on_measurement();
         return {};
@@ -188,7 +212,11 @@ fw::Result<> handle( const Event &event )
         activity().on_button();
         return {};
     case Event::Type::power_off:
-        return activity().on_power_off();
+        if( pmic_started ) {
+            activity().on_power_off();
+        }
+
+        return {};
     }
 
     return {};
@@ -202,8 +230,14 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
             continue;
         }
 
+        auto const shutdown_due = shutdown().next_check();
         if( auto ret = handle( *event ); !ret ) {
             LOG_ERR( "event %u failed: %d", static_cast<unsigned>( event->type ), fw::err::to_zephyr( ret.error() ) );
+        }
+
+        // Outside its own checks, a shutdown moves on only by changing its wait: starting, or the disconnection.
+        if( event->type == Event::Type::shutdown_check || shutdown().next_check() != shutdown_due ) {
+            schedule_shutdown_check();
         }
 
         if( auto const dropped = dropped_events.exchange( 0, std::memory_order_relaxed ); dropped != 0 ) {
@@ -232,6 +266,7 @@ fw::Result<> start( bool pmic_ready )
     }
 
     fw::Result<> first{};
+    pmic_started = pmic_ready;
     if( pmic_ready ) {
         first = power().check();
         schedule_battery_check();

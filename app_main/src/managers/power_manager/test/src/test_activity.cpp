@@ -1,14 +1,18 @@
 /**
  * @file test_activity.cpp
- * @brief Unit tests of power_manager::Activity against a mocked PMIC, client and fuel gauge.
+ * @brief Unit tests of power_manager::Activity, on a Shutdown with a mocked PMIC, client and fuel gauge.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include "activity.hpp"
+#include "channels.hpp"
 #include "mock_client.hpp"
 #include "mock_pmic.hpp"
+#include "power_states.hpp"
+#include "shutdown.hpp"
 
+#include <array>
 #include <chrono>
 #include <expected>
 #include <fw/settings.hpp>
@@ -16,19 +20,29 @@
 #include <gtest/gtest.h>
 #include <hal/mocks/mock_fuel_gauge.hpp>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace
 {
 
 using namespace std::chrono_literals;
+using channels::PowerStatus;
 using power_manager::activity_check_interval;
 using progressor::Opcode;
-using testing::_;
 using testing::NiceMock;
 using testing::Return;
 using testing::StrictMock;
 
 constexpr power_manager::IdleTimeouts timeouts{ .disconnected = 300s, .connected = 600s };
+
+/** @brief Run the checks that fit in @p duration. */
+void idle( power_manager::Activity &activity, std::chrono::seconds duration )
+{
+    for( auto elapsed = 0s; elapsed < duration; elapsed += activity_check_interval ) {
+        activity.check();
+    }
+}
 
 class ActivityTest : public testing::Test
 {
@@ -36,21 +50,21 @@ protected:
     void SetUp() override
     {
         ASSERT_TRUE( fw::settings::init() );
+        static_cast<void>( published_power_states() ); // from earlier tests
     }
 
-    /** @brief Run the checks that fit in @p duration, all expected to succeed. */
     void idle_for( std::chrono::seconds duration )
     {
-        for( auto elapsed = 0s; elapsed < duration; elapsed += activity_check_interval ) {
-            ASSERT_TRUE( activity_.check() );
-        }
+        idle( activity_, duration );
     }
 
+    // Strict: nothing reaches the PMIC or the client unless the shutdown is run.
     StrictMock<pmic_svc::MockPmic> pmic_;
     StrictMock<ble_svc::MockClient> client_;
     NiceMock<hal::mocks::MockFuelGauge> fuel_;
     power_manager::Gauge gauge_{ fuel_ };
-    power_manager::Activity activity_{ pmic_, client_, gauge_, timeouts };
+    power_manager::Shutdown shutdown_{ pmic_, client_, gauge_ };
+    power_manager::Activity activity_{ shutdown_, timeouts };
 };
 
 TEST_F( ActivityTest, CountsIdleTime )
@@ -59,22 +73,65 @@ TEST_F( ActivityTest, CountsIdleTime )
     EXPECT_EQ( activity_.idle(), 60s );
 }
 
-TEST_F( ActivityTest, PowersOffAfterTheTimeoutWithoutAClient )
+TEST_F( ActivityTest, WarnsOneCheckBeforeTheTimeout )
 {
-    idle_for( 290s );
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( activity_.check() );
+    idle_for( 280s );
+    EXPECT_TRUE( published_power_states().empty() );
+
+    idle_for( 10s );
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::auto_off_warning } );
 }
 
-TEST_F( ActivityTest, SavesTheGaugeBeforePoweringOff )
+TEST_F( ActivityTest, PowersOffAtTheTimeout )
 {
-    ON_CALL( fuel_, state_size() ).WillByDefault( Return( 4 ) );
-    ASSERT_TRUE( gauge_.update( {}, 0s ) ); // started, so there is a state to save
     idle_for( 290s );
-    testing::InSequence const in_order;
-    EXPECT_CALL( fuel_, save_state( _ ) ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( activity_.check() );
+    static_cast<void>( published_power_states() );
+
+    activity_.check();
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::powering_off } );
+    EXPECT_TRUE( shutdown_.active() );
+}
+
+TEST_F( ActivityTest, WaitsLongerWithAClient )
+{
+    activity_.on_client_connection( true );
+    idle_for( 580s ); // past the 300 s without a client
+    EXPECT_TRUE( published_power_states().empty() );
+
+    idle_for( 20s );
+    EXPECT_EQ( published_power_states(), ( std::vector{ PowerStatus::auto_off_warning, PowerStatus::powering_off } ) );
+}
+
+TEST_F( ActivityTest, ActivityCancelsTheWarning )
+{
+    using Act = void ( * )( power_manager::Activity & );
+    const std::array<std::pair<const char *, Act>, 7> kinds{ {
+        { "command", []( power_manager::Activity &activity ) { activity.on_command( Opcode::tare ); } },
+        { "configuration", []( power_manager::Activity &activity ) { activity.on_configuration(); } },
+        { "connection", []( power_manager::Activity &activity ) { activity.on_client_connection( true ); } },
+        { "measurement", []( power_manager::Activity &activity ) { activity.on_measurement(); } },
+        { "pull", []( power_manager::Activity &activity ) { activity.on_pull(); } },
+        { "button", []( power_manager::Activity &activity ) { activity.on_button(); } },
+        { "usb", []( power_manager::Activity &activity ) { activity.on_external_power( true ); } },
+    } };
+
+    for( auto const &[name, act] : kinds ) {
+        SCOPED_TRACE( name );
+        power_manager::Activity activity{ shutdown_, timeouts };
+        idle( activity, 290s );
+        ASSERT_EQ( published_power_states(), std::vector{ PowerStatus::auto_off_warning } );
+
+        act( activity );
+        EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::on } );
+        EXPECT_EQ( activity.idle(), 0s );
+    }
+}
+
+TEST_F( ActivityTest, ActivityWithoutAWarningPublishesNothing )
+{
+    idle_for( 200s );
+    activity_.on_button();
+    EXPECT_TRUE( published_power_states().empty() );
 }
 
 TEST_F( ActivityTest, CommandsKeepItAwake )
@@ -93,11 +150,12 @@ TEST_F( ActivityTest, ConfigurationKeepsItAwake )
 
 TEST_F( ActivityTest, BatteryPollsDoNotKeepItAwake )
 {
-    idle_for( 200s );
+    idle_for( 290s );
     activity_.on_command( Opcode::sample_battery );
     activity_.on_command( Opcode::get_battery_status );
     activity_.on_command( Opcode::get_sample_rate );
-    EXPECT_EQ( activity_.idle(), 200s );
+    EXPECT_EQ( activity_.idle(), 290s );
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::auto_off_warning } ); // not cancelled
 }
 
 TEST_F( ActivityTest, CalibrationCommandsKeepItAwake )
@@ -110,126 +168,7 @@ TEST_F( ActivityTest, CalibrationCommandsKeepItAwake )
 TEST_F( ActivityTest, ButtonGesturesKeepItAwake )
 {
     idle_for( 200s );
-    activity_.on_button(); // whatever the gesture, no ship mode: StrictMock
-    EXPECT_EQ( activity_.idle(), 0s );
-}
-
-TEST_F( ActivityTest, RequestedPowerOffSavesTheGaugeThenEntersShipMode )
-{
-    ON_CALL( fuel_, state_size() ).WillByDefault( Return( 4 ) );
-    ASSERT_TRUE( gauge_.update( {}, 0s ) ); // started, so there is a state to save
-    testing::InSequence const in_order;
-    EXPECT_CALL( fuel_, save_state( _ ) ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-
-    EXPECT_TRUE( activity_.on_power_off() );
-}
-
-TEST_F( ActivityTest, RequestedPowerOffDisconnectsTheClientFirst )
-{
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
-    ASSERT_TRUE( activity_.on_power_off() ); // no ship mode yet: StrictMock
-
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( activity_.on_client_connection( false ) );
-}
-
-TEST_F( ActivityTest, RequestedPowerOffHappensAtTheNextCheckIfTheClientStaysConnected )
-{
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
-    ASSERT_TRUE( activity_.on_power_off() );
-
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( activity_.check() );
-}
-
-TEST_F( ActivityTest, RequestedPowerOffHappensAtOnceIfTheDisconnectFails )
-{
-    for( auto const error : { std::errc::io_error, std::errc::not_connected } ) {
-        SCOPED_TRACE( static_cast<int>( error ) );
-        ASSERT_TRUE( activity_.on_client_connection( true ) );
-        EXPECT_CALL( client_, disconnect() ).WillOnce( Return( std::unexpected( error ) ) );
-        EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-
-        EXPECT_TRUE( activity_.on_power_off() );
-    }
-}
-
-TEST_F( ActivityTest, ActivityDoesNotCancelARequestedPowerOff )
-{
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
-    ASSERT_TRUE( activity_.on_power_off() );
-
-    activity_.on_command( Opcode::tare );
-    activity_.on_pull();
     activity_.on_button();
-
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( activity_.on_client_connection( false ) );
-}
-
-TEST_F( ActivityTest, DoesNotPowerOffOnUsb )
-{
-    activity_.on_external_power( true );
-    idle_for( 3600s ); // no ship mode: StrictMock
-
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    idle_for( 3600s ); // no disconnect either
-}
-
-TEST_F( ActivityTest, UnpluggingRestartsTheCount )
-{
-    activity_.on_external_power( true );
-    idle_for( 600s );
-    activity_.on_external_power( false );
-    EXPECT_EQ( activity_.idle(), 0s );
-
-    idle_for( 290s );
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( activity_.check() );
-}
-
-TEST_F( ActivityTest, ReadingsWithoutUsbDoNotKeepItAwake )
-{
-    for( auto elapsed = 0s; elapsed < 290s; elapsed += activity_check_interval ) {
-        activity_.on_external_power( false );
-        ASSERT_TRUE( activity_.check() );
-    }
-
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( activity_.check() );
-}
-
-TEST_F( ActivityTest, PluggingInCancelsAnIdleDisconnect )
-{
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    idle_for( 590s );
-    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
-    ASSERT_TRUE( activity_.check() );
-    ASSERT_TRUE( activity_.on_client_connection( false ) ); // the disconnection asked for
-
-    activity_.on_external_power( true );
-    EXPECT_TRUE( activity_.check() ); // no ship mode: StrictMock
-}
-
-TEST_F( ActivityTest, RequestedPowerOffOnUsbDoesNothing )
-{
-    activity_.on_external_power( true );
-    EXPECT_TRUE( activity_.on_power_off() );
-
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    EXPECT_TRUE( activity_.on_power_off() ); // no disconnect, no ship mode
-}
-
-TEST_F( ActivityTest, AFailedRequestedPowerOffStartsCountingAgain )
-{
-    idle_for( 200s );
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
-
-    EXPECT_EQ( activity_.on_power_off(), std::unexpected( std::errc::io_error ) );
     EXPECT_EQ( activity_.idle(), 0s );
 }
 
@@ -242,66 +181,98 @@ TEST_F( ActivityTest, AMeasurementStartingOrStoppingKeepsItAwake )
 
 TEST_F( ActivityTest, PullsKeepItAwake )
 {
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
+    activity_.on_client_connection( true );
     activity_.on_measurement();
     for( int minute = 0; minute < 60; ++minute ) {
         idle_for( 60s );
         activity_.on_pull();
     }
 
-    EXPECT_EQ( activity_.idle(), 0s ); // an hour of pulls: no disconnect (StrictMock fails on any call)
+    EXPECT_EQ( activity_.idle(), 0s ); // an hour of pulls
+    EXPECT_FALSE( shutdown_.active() );
 }
 
 TEST_F( ActivityTest, AMeasurementNobodyPullsOnIdlesLikeAConnection )
 {
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
+    activity_.on_client_connection( true );
     activity_.on_measurement();
-    idle_for( 590s );
-    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
-
-    idle_for( 10s );
+    idle_for( 600s );
+    EXPECT_TRUE( shutdown_.active() );
 }
 
-TEST_F( ActivityTest, WaitsLongerWithAClient )
+TEST_F( ActivityTest, RequestedPowerOffPowersOff )
 {
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    idle_for( 590s ); // past the 300 s without a client
-    EXPECT_EQ( activity_.idle(), 590s );
+    activity_.on_power_off();
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::powering_off } );
+    EXPECT_TRUE( shutdown_.active() );
 }
 
-TEST_F( ActivityTest, DisconnectsTheClientThenPowersOff )
+TEST_F( ActivityTest, DoesNotCountWhilePoweringOff )
 {
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    idle_for( 590s );
+    idle_for( 200s );
+    activity_.on_power_off();
+    static_cast<void>( published_power_states() );
 
-    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
-    ASSERT_TRUE( activity_.check() );
-
-    ASSERT_TRUE( activity_.on_client_connection( false ) ); // the disconnection asked for
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( fw::Result<>{} ) );
-    EXPECT_TRUE( activity_.check() );
-}
-
-TEST_F( ActivityTest, AReconnectionCancelsThePowerOff )
-{
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    idle_for( 590s );
-    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( fw::Result<>{} ) );
-    ASSERT_TRUE( activity_.check() );
-    ASSERT_TRUE( activity_.on_client_connection( false ) );
-
-    ASSERT_TRUE( activity_.on_client_connection( true ) );
-    ASSERT_TRUE( activity_.check() ); // no power-off
-    EXPECT_EQ( activity_.idle(), activity_check_interval );
-}
-
-TEST_F( ActivityTest, AFailedPowerOffStartsCountingAgain )
-{
-    idle_for( 290s );
-    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
-
-    EXPECT_EQ( activity_.check(), std::unexpected( std::errc::io_error ) );
+    idle_for( 600s );
     EXPECT_EQ( activity_.idle(), 0s );
+    EXPECT_TRUE( published_power_states().empty() );
+}
+
+TEST_F( ActivityTest, CountsFromZeroAfterAFailedPowerOff )
+{
+    idle_for( 300s );
+    EXPECT_CALL( pmic_, read_battery() ).WillOnce( Return( hal::BatteryStatus{} ) );
+    EXPECT_CALL( client_, disconnect() ).WillOnce( Return( std::unexpected( std::errc::not_connected ) ) );
+    EXPECT_CALL( pmic_, ship_mode() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );
+    ASSERT_FALSE( shutdown_.check() );
+    static_cast<void>( published_power_states() );
+
+    idle_for( 280s );
+    EXPECT_TRUE( published_power_states().empty() );
+    idle_for( 10s );
+    EXPECT_EQ( published_power_states(), std::vector{ PowerStatus::auto_off_warning } );
+}
+
+TEST_F( ActivityTest, DoesNotPowerOffOnUsb )
+{
+    activity_.on_external_power( true );
+    idle_for( 3600s );
+
+    activity_.on_client_connection( true );
+    idle_for( 3600s );
+    EXPECT_TRUE( published_power_states().empty() );
+    EXPECT_FALSE( shutdown_.active() );
+}
+
+TEST_F( ActivityTest, RequestedPowerOffOnUsbDoesNothing )
+{
+    activity_.on_external_power( true );
+    activity_.on_power_off();
+    EXPECT_TRUE( published_power_states().empty() );
+    EXPECT_FALSE( shutdown_.active() );
+}
+
+TEST_F( ActivityTest, UnpluggingRestartsTheCount )
+{
+    activity_.on_external_power( true );
+    idle_for( 600s );
+    activity_.on_external_power( false );
+    EXPECT_EQ( activity_.idle(), 0s );
+
+    idle_for( 290s );
+    EXPECT_FALSE( shutdown_.active() );
+    activity_.check();
+    EXPECT_TRUE( shutdown_.active() );
+}
+
+TEST_F( ActivityTest, ReadingsWithoutUsbDoNotKeepItAwake )
+{
+    for( auto elapsed = 0s; elapsed < 300s; elapsed += activity_check_interval ) {
+        activity_.on_external_power( false );
+        activity_.check();
+    }
+
+    EXPECT_TRUE( shutdown_.active() );
 }
 
 } // namespace

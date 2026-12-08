@@ -32,11 +32,14 @@ namespace
 
 struct Event {
     enum class Type : std::uint8_t {
-        gesture,     // a button gesture (gesture)
-        usb,         // a battery reading (active: external power)
-        calibrating, // the calibration state changed (active: measuring a point)
-        tare,        // a tare started (active) or ended
-        deadline,    // the deadline timer
+        gesture,      // a button gesture (gesture)
+        usb,          // a battery reading (active: external power)
+        calibrating,  // the calibration state changed (active: measuring a point)
+        tare,         // a tare started (active) or ended
+        warning,      // the auto-off warning
+        powering_off, // by the button, auto-off or a low battery
+        power_on,     // the warning cancelled, or a power-off failed or stopped by USB
+        deadline,     // the deadline timer
     };
 
     Type type;
@@ -99,6 +102,20 @@ void on_message( const zbus_channel *chan )
         post( { .type = Event::Type::calibrating, .active = measuring } );
     } else if( channels::tare_state.is( chan ) ) {
         post( { .type = Event::Type::tare, .active = channels::tare_state.const_msg().status == channels::TareStatus::running } );
+    } else if( channels::power_state.is( chan ) ) {
+        switch( channels::power_state.const_msg().status ) {
+        case channels::PowerStatus::on:
+        case channels::PowerStatus::power_off_failed:
+            post( { .type = Event::Type::power_on } );
+            break;
+        case channels::PowerStatus::auto_off_warning:
+            post( { .type = Event::Type::warning } );
+            break;
+        case channels::PowerStatus::powering_off:
+        case channels::PowerStatus::battery_low:
+            post( { .type = Event::Type::powering_off } );
+            break;
+        }
     }
 }
 
@@ -111,6 +128,7 @@ ZBUS_CHAN_ADD_OBS( button_chan, device_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( battery_chan, device_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( calibration_state_chan, device_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( tare_state_chan, device_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( power_state_chan, device_manager_listener, 0 );
 
 namespace
 {
@@ -144,6 +162,15 @@ std::optional<Action> handle( const Event &event )
         }
 
         return model().on_tare_finished();
+    case Event::Type::warning:
+        model().on_auto_off_warning();
+        return std::nullopt;
+    case Event::Type::powering_off:
+        model().on_powering_off();
+        return std::nullopt;
+    case Event::Type::power_on:
+        model().on_power_on();
+        return std::nullopt;
     case Event::Type::deadline:
         return model().on_deadline( now() );
     }

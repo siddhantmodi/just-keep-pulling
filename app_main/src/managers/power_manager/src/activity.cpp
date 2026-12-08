@@ -7,9 +7,9 @@
 
 #include "activity.hpp"
 
-#include <zephyr/logging/log.h>
+#include "channels.hpp"
 
-#include <system_error>
+#include <zephyr/logging/log.h>
 
 LOG_MODULE_DECLARE( power_manager, CONFIG_APP_POWER_MANAGER_LOG_LEVEL );
 
@@ -19,7 +19,10 @@ namespace power_manager
 void Activity::reset()
 {
     idle_ = std::chrono::seconds{ 0 };
-    disconnecting_ = false;
+    if( warning_ ) {
+        warning_ = false;
+        publish( channels::PowerStatus::on );
+    }
 }
 
 void Activity::on_command( progressor::Opcode opcode )
@@ -41,20 +44,10 @@ void Activity::on_configuration()
     reset();
 }
 
-fw::Result<> Activity::on_client_connection( bool connected )
+void Activity::on_client_connection( bool connected )
 {
     connected_ = connected;
-    if( !connected && powering_off_ ) {
-        return power_off();
-    }
-
-    // The disconnection we asked for: power off at the next check.
-    if( !connected && disconnecting_ ) {
-        return {};
-    }
-
     reset();
-    return {};
 }
 
 void Activity::on_measurement()
@@ -80,61 +73,39 @@ void Activity::on_button()
     reset();
 }
 
-fw::Result<> Activity::on_power_off()
+void Activity::on_power_off()
 {
-    reset();
-    if( external_power_ ) {
-        return {};
+    if( !external_power_ ) {
+        power_off();
     }
-
-    if( !connected_ || !client_.disconnect() ) {
-        return power_off();
-    }
-
-    powering_off_ = true;
-    return {};
 }
 
-fw::Result<> Activity::check()
+void Activity::check()
 {
-    if( powering_off_ || disconnecting_ ) {
-        return power_off();
-    }
-
-    if( external_power_ ) {
-        return {};
+    if( external_power_ || shutdown_.active() ) {
+        return;
     }
 
     idle_ += activity_check_interval;
-    if( idle_ < ( connected_ ? timeouts_.connected : timeouts_.disconnected ) ) {
-        return {};
+    auto const timeout = connected_ ? timeouts_.connected : timeouts_.disconnected;
+    if( idle_ >= timeout ) {
+        LOG_INF( "idle for %lld s", static_cast<long long>( idle_.count() ) );
+        power_off();
+        return;
     }
 
-    LOG_INF( "idle for %lld s", static_cast<long long>( idle_.count() ) );
-    if( !connected_ ) {
-        return power_off();
+    if( !warning_ && idle_ + activity_check_interval >= timeout ) {
+        warning_ = true;
+        publish( channels::PowerStatus::auto_off_warning );
     }
-
-    // As Crimpdeq: the client sees the link close rather than time out.
-    if( auto ret = client_.disconnect(); !ret && ret.error() != std::errc::not_connected ) {
-        LOG_WRN( "disconnect failed: %d", fw::err::to_zephyr( ret.error() ) );
-    }
-
-    disconnecting_ = true;
-    return {};
 }
 
-fw::Result<> Activity::power_off()
+void Activity::power_off()
 {
-    powering_off_ = false;
-    if( auto saved = gauge_.save(); !saved ) {
-        LOG_WRN( "fuel gauge state not saved: %d", fw::err::to_zephyr( saved.error() ) );
-    }
-
-    auto ret = pmic_.ship_mode();
-    // Still running: ship mode failed, or this board stays powered (native_sim). Start counting again.
-    reset();
-    return ret;
+    // From zero again if it fails.
+    idle_ = std::chrono::seconds{ 0 };
+    warning_ = false;
+    shutdown_.start( channels::PowerStatus::powering_off );
 }
 
 } // namespace power_manager

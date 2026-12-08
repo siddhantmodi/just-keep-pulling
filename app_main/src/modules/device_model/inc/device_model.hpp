@@ -54,11 +54,13 @@ public:
     /** @return A gesture that waited for the tare. */
     [[nodiscard]] std::optional<Action> on_tare_finished() noexcept;
     void on_calibrating( bool active ) noexcept;
-    void on_auto_off_warning( bool active ) noexcept;
+    void on_auto_off_warning() noexcept;
 
     void on_update_started() noexcept;
     void on_update_finished( bool ok ) noexcept;
     void on_powering_off() noexcept;
+    /** @brief No warning, and a failed or stopped power-off goes back to normal, or charging. */
+    void on_power_on() noexcept;
 
     [[nodiscard]] std::optional<Action> on_deadline( std::chrono::milliseconds now ) noexcept;
     [[nodiscard]] std::optional<std::chrono::milliseconds> deadline() const noexcept;
