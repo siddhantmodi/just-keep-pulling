@@ -2,6 +2,22 @@
 
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
+/ {
+	chosen {
+		/* Plugs the nPM1300 emulator's USB in or out. */
+		jkp,usb-key = &usb_key;
+	};
+
+	usb_key: usb-key {
+		compatible = "gpio-keys";
+
+		usb_key_pin: usb {
+			gpios = <&gpio0 14 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_U>;
+		};
+	};
+};
+
 /* An emulated ADS1220 on native_sim's SPI emulator bus, /DRDY on an emulated GPIO. */
 &spi0 {
 	load_cell_adc: ads1220@0 {

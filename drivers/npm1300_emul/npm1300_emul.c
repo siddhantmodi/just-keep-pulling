@@ -6,8 +6,10 @@
  * a write starts with them and may carry data, possibly in further messages;
  * a read continues from the last address written. Writes are stored, and a few have the chip's
  * effect: starting an ADC measurement fills the result registers, the
- * ship mode task is recorded, and the event registers set, clear and enable
- * events, which drive host-int-gpios (an emulated GPIO) as the GPOIRQ pin would.
+ * ship mode task is recorded unless VBUS is present (and can end the
+ * simulation), and the event registers set, clear and enable events, which
+ * drive host-int-gpios (an emulated GPIO) as the GPOIRQ pin would. The
+ * chosen jkp,usb-key input device, if any, plugs USB in or out at each press.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -19,12 +21,17 @@
 #include <zephyr/drivers/gpio/gpio_emul.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/i2c_emul.h>
+#include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/util.h>
 
 #include <jkp/drivers/npm1300_emul.h>
+
+#if defined( CONFIG_JKP_NPM1300_EMUL_SHIP_MODE_EXITS )
+#include <posix_board_if.h>
+#endif
 
 LOG_MODULE_REGISTER( npm1300_emul, CONFIG_JKP_NPM1300_EMUL_LOG_LEVEL );
 
@@ -187,8 +194,13 @@ static void write_register( struct npm1300_emul_data *data, uint8_t base, uint8_
     if( base == ADC_BASE && offset >= ADC_OFFSET_TASK_VBAT && offset <= ADC_OFFSET_TASK_DIE && value != 0U ) {
         fill_adc_results( data );
     } else if( base == SHIP_BASE && offset == SHIP_OFFSET_SHIP && value != 0U ) {
-        data->ship_mode = true;
-        LOG_INF( "ship mode entered" );
+        if( data->vbus ) {
+            /* The host must wait for VBUS removal before ship mode. */
+            LOG_WRN( "ship mode ignored: VBUS present" );
+        } else {
+            data->ship_mode = true;
+            LOG_INF( "ship mode entered" );
+        }
     }
 }
 
@@ -238,6 +250,13 @@ static int npm1300_emul_transfer( const struct emul *target, struct i2c_msg *msg
     }
     update_line( target );
     k_mutex_unlock( &data->line_lock );
+
+#if defined( CONFIG_JKP_NPM1300_EMUL_SHIP_MODE_EXITS )
+    if( npm1300_emul_in_ship_mode( target ) ) {
+        posix_exit( 0 );
+    }
+#endif
+
     return 0;
 }
 
@@ -333,3 +352,27 @@ static const struct i2c_emul_api npm1300_emul_api = {
     EMUL_DT_INST_DEFINE( inst, npm1300_emul_init, &npm1300_emul_data_##inst, &npm1300_emul_config_##inst, &npm1300_emul_api, NULL )
 
 DT_INST_FOREACH_STATUS_OKAY( NPM1300_EMUL_DEFINE )
+
+#if DT_HAS_CHOSEN( jkp_usb_key )
+static void on_usb_key( struct input_event *evt, void *user_data )
+{
+    const struct emul *target = EMUL_DT_GET( DT_DRV_INST( 0 ) );
+    struct npm1300_emul_data *data = target->data;
+    bool present = false;
+
+    ARG_UNUSED( user_data );
+
+    if( evt->type != INPUT_EV_KEY || evt->value == 0 ) {
+        return;
+    }
+
+    K_SPINLOCK( &data->lock )
+    {
+        present = !data->vbus;
+    }
+    npm1300_emul_set_vbus( target, present );
+    LOG_INF( "USB %s", present ? "plugged in" : "unplugged" );
+}
+
+INPUT_CALLBACK_DEFINE( DEVICE_DT_GET( DT_CHOSEN( jkp_usb_key ) ), on_usb_key, NULL );
+#endif

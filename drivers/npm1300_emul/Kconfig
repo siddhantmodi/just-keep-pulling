@@ -14,4 +14,11 @@ if JKP_NPM1300_EMUL
 module = JKP_NPM1300_EMUL
 module-str = npm1300_emul
 source "subsys/logging/Kconfig.template.log_config"
+
+config JKP_NPM1300_EMUL_SHIP_MODE_EXITS
+	bool "Ship mode ends the simulation"
+	depends on ARCH_POSIX
+	help
+	  Exits native_sim when ship mode is entered, as the real PMIC cuts the
+	  power.
 endif

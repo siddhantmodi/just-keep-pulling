@@ -42,7 +42,7 @@ void npm1300_emul_set_vbus( const struct emul *target, bool present );
  */
 void npm1300_emul_shphld( const struct emul *target, bool pressed );
 
-/** @brief Whether ship mode was requested since the emulator started (the real PMIC would power off). */
+/** @brief Whether ship mode was entered since the emulator started (the real PMIC would power off); never with VBUS present. */
 bool npm1300_emul_in_ship_mode( const struct emul *target );
 
 #ifdef __cplusplus

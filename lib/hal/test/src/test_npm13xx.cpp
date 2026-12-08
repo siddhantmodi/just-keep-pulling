@@ -8,6 +8,9 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/emul.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/gpio/gpio_emul.h>
+#include <zephyr/kernel.h>
 
 #include <gtest/gtest.h>
 #include <hal/zephyr/npm13xx_charger.hpp>
@@ -18,6 +21,16 @@ namespace
 {
 
 const emul *const pmic = EMUL_DT_GET( DT_NODELABEL( pmic ) );
+const gpio_dt_spec usb_key = GPIO_DT_SPEC_GET( DT_NODELABEL( usb_key_pin ), gpios );
+
+/** @brief Press and release the USB key, waiting out gpio-keys' debounce each time. */
+void press_usb_key()
+{
+    ASSERT_EQ( gpio_emul_input_set( usb_key.port, usb_key.pin, 1 ), 0 );
+    k_sleep( K_MSEC( 100 ) );
+    ASSERT_EQ( gpio_emul_input_set( usb_key.port, usb_key.pin, 0 ), 0 );
+    k_sleep( K_MSEC( 100 ) );
+}
 
 class Npm13xxTest : public ::testing::Test
 {
@@ -85,6 +98,26 @@ TEST_F( Npm13xxTest, UsbPowerWithoutChargingIsNotCharging )
     ASSERT_TRUE( status );
     EXPECT_FALSE( status->charging() );
     EXPECT_TRUE( status->external_power );
+}
+
+TEST_F( Npm13xxTest, TheUsbKeyPlugsUsbInAndOut )
+{
+    press_usb_key();
+    auto status = charger_.read();
+    ASSERT_TRUE( status );
+    EXPECT_TRUE( status->external_power );
+
+    press_usb_key();
+    status = charger_.read();
+    ASSERT_TRUE( status );
+    EXPECT_FALSE( status->external_power );
+}
+
+TEST_F( Npm13xxTest, PowerOffOnUsbDoesNotEnterShipMode )
+{
+    npm1300_emul_set_vbus( pmic, true );
+    EXPECT_TRUE( ship_mode_.power_off() );
+    EXPECT_FALSE( npm1300_emul_in_ship_mode( pmic ) );
 }
 
 // Last: the emulator stays in ship mode afterwards.

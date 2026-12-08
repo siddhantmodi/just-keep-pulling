@@ -501,6 +501,8 @@ classDiagram
             <<native_sim only>>
             nPM1300 registers on the I2C emulator bus
             events drive the emulated host-int-gpios
+            ship mode: ignored on VBUS, may end the sim
+            the jkp,usb-key input toggles VBUS
             npm1300_emul_set_battery_mv(mV)
             npm1300_emul_set_charging(bool)
             npm1300_emul_set_vbus(bool)

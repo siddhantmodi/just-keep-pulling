@@ -144,6 +144,8 @@ west build -b native_sim/native/64 -d build/app_main-display just-keep-pulling/a
 build/app_main-display/app_main/zephyr/zephyr.exe
 ```
 
+A click in the window is the button, and U plugs USB in or out. Powering off closes the window, as the device switches off.
+
 ## Testing and checks
 
 Run these from this repo's directory; CI runs the same commands.

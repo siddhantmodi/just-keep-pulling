@@ -2,11 +2,24 @@
 
 /* The display in an SDL window instead of the dummy; use with display_sim.conf. */
 
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
 / {
 	chosen {
 		zephyr,display = &sdl_dc;
 		/* A click in the window is the button. */
 		jkp,button = &input_sdl_touch;
+		/* U plugs USB in or out (the nPM1300 emulator). */
+		jkp,usb-key = &usb_key;
+	};
+
+	usb_key: usb-key {
+		compatible = "gpio-keys";
+
+		usb {
+			gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_U>;
+		};
 	};
 };
 
@@ -23,4 +36,12 @@
 
 &input_sdl_touch {
 	status = "okay";
+};
+
+&gpio0 {
+	/* The U key (HID scancode 24) on pin 0. */
+	keys {
+		compatible = "zephyr,gpio-emul-sdl";
+		scancodes = <24>;
+	};
 };
