@@ -11,11 +11,13 @@
 #include "ui_status.hpp"
 #include "unit_splash_screen.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <optional>
 
 using number_format::Unit;
+using namespace std::chrono_literals;
 using ui_model::BandText;
 
 namespace
@@ -45,6 +47,31 @@ TEST_F( Screens, Intro )
 {
     ui_manager::screens::intro( screen() );
     EXPECT_TRUE( matches( "01_intro" ) );
+}
+
+TEST_F( Screens, PowerOffHold )
+{
+    ui_manager::screens::power_off_hold( screen(), 2s );
+    advance( 1200ms );
+    EXPECT_TRUE( matches( "11_power_off_hold" ) );
+}
+
+TEST_F( Screens, Gg )
+{
+    ui_manager::screens::gg( screen() );
+    EXPECT_TRUE( matches( "12_gg" ) );
+}
+
+TEST_F( Screens, Off )
+{
+    ui_manager::screens::off( screen() );
+    EXPECT_TRUE( matches( "13_off" ) );
+}
+
+TEST_F( Screens, BatteryLow )
+{
+    ui_manager::screens::battery_low( screen() );
+    EXPECT_TRUE( matches( "14_battery_low" ) );
 }
 
 TEST_F( Screens, UnitSplash )

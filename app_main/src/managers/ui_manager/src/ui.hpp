@@ -15,6 +15,7 @@
 #include "charging_screen.hpp"
 #include "device_model.hpp"
 #include "live_screen.hpp"
+#include "message_screen.hpp"
 #include "ui_band.hpp"
 #include "ui_flow.hpp"
 #include "ui_status.hpp"
@@ -33,7 +34,8 @@ inline constexpr ui_model::FlowTiming flow_timing{ .update_complete = std::chron
                                                    .unit_splash = std::chrono::milliseconds{ 800 },
                                                    .gg = std::chrono::milliseconds{ 500 },
                                                    .battery_low = std::chrono::milliseconds{ 3000 },
-                                                   .update_failed = std::chrono::milliseconds{ 3000 } };
+                                                   .update_failed = std::chrono::milliseconds{ 3000 },
+                                                   .power_off_failed = std::chrono::milliseconds{ 3000 } };
 inline constexpr ui_model::BandTiming band_timing{ .tare = std::chrono::milliseconds{ 2000 },
                                                    .hold_still = std::chrono::milliseconds{ 500 },
                                                    .zeroed_hold = std::chrono::milliseconds{ 1000 },
@@ -43,6 +45,8 @@ inline constexpr ui_model::BandTiming band_timing{ .tare = std::chrono::millisec
                                                    .auto_off_warning = std::chrono::milliseconds{ 10000 } };
 inline constexpr std::uint32_t blink_half_period_ms = 500;
 inline constexpr std::uint32_t unit_push_ms = 200;
+/** @brief From the hold screen to powering off: the button's long press, from started to completed. */
+inline constexpr std::chrono::milliseconds hold_fill{ 2000 };
 
 /** @brief The unit shown, saved as 1 for lb. */
 inline constexpr const char *unit_key = "ui/unit";
@@ -73,6 +77,11 @@ public:
     void on_calibrating( bool measuring, std::chrono::milliseconds now );
     void on_tare_started( std::chrono::milliseconds now );
     void on_tare_finished( bool tared, std::chrono::milliseconds now );
+    void on_auto_off_warning( std::chrono::milliseconds now );
+    void on_auto_off_cancelled( std::chrono::milliseconds now );
+    void on_power_off( std::chrono::milliseconds now );
+    void on_battery_low( std::chrono::milliseconds now );
+    void on_power_off_failed( std::chrono::milliseconds now );
     /** @brief Show a reading; a peak that falls has reset, and counts down. */
     void on_force( float kg, float peak_kg );
 
@@ -95,6 +104,7 @@ private:
     std::optional<LiveScreen> live_;
     std::optional<ChargingScreen> charging_;
     std::optional<UnitSplashScreen> splash_;
+    std::optional<MessageScreen> message_;
     std::optional<ui_model::BandView> band_shown_;
     lv_timer_t *blink_{ nullptr };
     bool blink_on_{ true };

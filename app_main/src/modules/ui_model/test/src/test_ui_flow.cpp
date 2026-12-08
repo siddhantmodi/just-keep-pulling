@@ -25,7 +25,8 @@ namespace
 {
 
 // The UI spec's timings.
-constexpr ui_model::FlowTiming spec_timing{ .update_complete = 2500ms, .unit_splash = 800ms, .gg = 500ms, .battery_low = 3s, .update_failed = 3s };
+constexpr ui_model::FlowTiming spec_timing{
+    .update_complete = 2500ms, .unit_splash = 800ms, .gg = 500ms, .battery_low = 3s, .update_failed = 3s, .power_off_failed = 3s };
 constexpr ui_model::BandTiming spec_band{ .tare = 2000ms,
                                           .hold_still = 500ms,
                                           .zeroed_hold = 1000ms,
@@ -215,6 +216,40 @@ TEST_F( UiFlowLiveTest, LowBatteryShowsForThreeSecondsThenWhite )
 
     flow_.on_deadline( now + 3s );
     EXPECT_EQ( flow_.screen(), Screen::off );
+}
+
+TEST_F( UiFlowLiveTest, PoweringOffDropsTheWarning )
+{
+    flow_.on_auto_off_warning( now );
+    flow_.on_power_off( now + 10s );
+
+    EXPECT_EQ( flow_.band().view(), std::nullopt );
+}
+
+TEST_F( UiFlowLiveTest, AStoppedPowerOffGoesBackToTheModeScreen )
+{
+    flow_.on_battery_low( now );
+    flow_.on_mode( Mode::powering_off, now );
+    EXPECT_EQ( flow_.screen(), Screen::battery_low );
+
+    flow_.on_mode( Mode::charging, now + 1s ); // USB came
+    EXPECT_EQ( flow_.screen(), Screen::charging );
+}
+
+TEST_F( UiFlowLiveTest, AFailedPowerOffSaysSoForThreeSecondsThenGoesLive )
+{
+    flow_.on_power_off( now );
+    flow_.on_mode( Mode::powering_off, now );
+    flow_.on_deadline( now + 500ms );
+    flow_.on_power_off_failed( now + 2s );
+    EXPECT_EQ( flow_.screen(), Screen::power_off_failed );
+
+    flow_.on_mode( Mode::normal, now + 2s );
+    EXPECT_EQ( flow_.screen(), Screen::power_off_failed );
+    EXPECT_EQ( flow_.deadline(), now + 5s );
+
+    flow_.on_deadline( now + 5s );
+    EXPECT_EQ( flow_.screen(), Screen::live );
 }
 
 // Mode changes

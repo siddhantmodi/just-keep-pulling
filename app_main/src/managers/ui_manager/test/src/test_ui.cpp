@@ -278,10 +278,94 @@ TEST_F( UiTest, BluetoothBlinksWhileAdvertising )
     EXPECT_TRUE( matches( "02_live" ) );
 }
 
-TEST_F( UiTest, ScreensNotDrawnYetLeaveTheLastOne )
+TEST_F( UiTest, TheWarningSlidesTheBandInWithAShrinkingBar )
+{
+    go_live( 0.0F, 0.0F );
+    ui_.on_auto_off_warning( now() );
+    pass( 6s );
+    EXPECT_TRUE( matches( "10_auto_off_warning" ) );
+}
+
+TEST_F( UiTest, ActivitySlidesTheWarningOut )
+{
+    go_live();
+    ui_.on_auto_off_warning( now() );
+    pass( 2s );
+    ui_.on_auto_off_cancelled( now() );
+    pass( 500ms );
+    EXPECT_TRUE( matches( "02_live" ) );
+}
+
+TEST_F( UiTest, HoldingFillsTheBar )
 {
     go_live();
     ui_.on_action( Action::hold_started, now() );
+    pass( 1200ms );
+    EXPECT_TRUE( matches( "11_power_off_hold" ) );
+}
+
+TEST_F( UiTest, ReleasingGoesBackLive )
+{
+    go_live();
+    ui_.on_action( Action::hold_started, now() );
+    pass( 500ms );
+    ui_.on_action( Action::hold_cancelled, now() );
+    EXPECT_TRUE( matches( "02_live" ) );
+}
+
+TEST_F( UiTest, PoweringOffSaysGgThenGoesWhite )
+{
+    go_live();
+    ui_.on_power_off( now() );
+    ui_.on_mode( Mode::powering_off, now() );
+    EXPECT_TRUE( matches( "12_gg" ) );
+
+    pass( 500ms );
+    EXPECT_TRUE( matches( "13_off" ) );
+}
+
+TEST_F( UiTest, ALowBatterySaysChargeMeThenGoesWhite )
+{
+    go_live();
+    ui_.on_battery_low( now() );
+    ui_.on_mode( Mode::powering_off, now() );
+    EXPECT_TRUE( matches( "14_battery_low" ) );
+
+    pass( 3s );
+    EXPECT_TRUE( matches( "13_off" ) );
+}
+
+TEST_F( UiTest, AFailedPowerOffSaysSoThenGoesLive )
+{
+    go_live();
+    ui_.on_power_off( now() );
+    ui_.on_mode( Mode::powering_off, now() );
+    pass( 500ms );
+    pass( 1500ms );
+    ui_.on_power_off_failed( now() );
+    ui_.on_mode( Mode::normal, now() );
+    EXPECT_TRUE( matches( "power_off_failed" ) );
+
+    pass( 3s );
+    EXPECT_TRUE( matches( "02_live" ) );
+}
+
+TEST_F( UiTest, UsbDuringChargeMeShowsCharging )
+{
+    go_live();
+    ui_.on_battery_low( now() );
+    ui_.on_mode( Mode::powering_off, now() );
+    pass( 1s );
+    ui_.on_battery( { .percent = 73, .external_power = true, .charged = false } );
+    ui_.on_auto_off_cancelled( now() );
+    ui_.on_mode( Mode::charging, now() );
+    EXPECT_TRUE( matches( "17_charging" ) );
+}
+
+TEST_F( UiTest, ScreensNotDrawnYetLeaveTheLastOne )
+{
+    go_live();
+    ui_.on_mode( Mode::updating, now() );
     EXPECT_TRUE( matches( "02_live" ) );
 }
 

@@ -50,12 +50,10 @@ void Flow::on_mode( Mode mode, std::chrono::milliseconds now ) noexcept
     case Screen::update_complete:
     case Screen::update_failed:
     case Screen::update_restarting:
-    case Screen::gg:
-    case Screen::battery_low:
-    case Screen::off:
+    case Screen::power_off_failed:
         return; // their own deadline, or the end
     default:
-        show( mode_screen(), now );
+        show( mode_screen(), now ); // from gg, battery_low or off: the power-off stopped
         return;
     }
 }
@@ -96,6 +94,11 @@ void Flow::on_power_off( std::chrono::milliseconds now ) noexcept
 void Flow::on_battery_low( std::chrono::milliseconds now ) noexcept
 {
     show( Screen::battery_low, now );
+}
+
+void Flow::on_power_off_failed( std::chrono::milliseconds now ) noexcept
+{
+    show( Screen::power_off_failed, now );
 }
 
 void Flow::on_update_finished( bool ok, std::chrono::milliseconds now ) noexcept
@@ -209,13 +212,18 @@ void Flow::show( Screen screen, std::chrono::milliseconds now ) noexcept
         deadline_.reset();
         return;
     case Screen::gg:
+        band_.clear();
         deadline_ = now + timing_.gg;
         return;
     case Screen::battery_low:
+        band_.clear();
         deadline_ = now + timing_.battery_low;
         return;
     case Screen::update_failed:
         deadline_ = now + timing_.update_failed;
+        return;
+    case Screen::power_off_failed:
+        deadline_ = now + timing_.power_off_failed;
         return;
     default:
         deadline_.reset();

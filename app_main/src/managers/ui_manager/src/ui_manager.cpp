@@ -43,6 +43,7 @@ struct Event {
         calibration, // the calibration state changed (flag: measuring a point)
         tare,        // a tare started or ended (tare)
         force,       // a reading for the display (force)
+        power,       // the power manager's state (power)
     };
 
     Type type;
@@ -52,9 +53,14 @@ struct Event {
     ui_manager::Battery battery;
     channels::TareStatus tare;
     channels::Force force;
+    channels::PowerStatus power;
 };
 
 static_assert( std::is_trivially_copyable_v<Event>, "events are copied through a k_msgq" );
+static_assert( ui_manager::flow_timing.gg < channels::power_off_grace, "gg, then white, before ship mode" );
+static_assert( ui_manager::flow_timing.battery_low < channels::battery_low_grace, "charge me, then white, before ship mode" );
+static_assert( ui_manager::band_timing.auto_off_warning == channels::auto_off_warning_time );
+static_assert( ui_manager::hold_fill.count() == CONFIG_APP_BUTTON_LONG_PRESS_COMPLETE_MS - CONFIG_APP_BUTTON_LONG_PRESS_START_MS );
 
 } // namespace
 
@@ -114,6 +120,8 @@ void on_message( const zbus_channel *chan )
         post( { .type = Event::Type::tare, .tare = channels::tare_state.const_msg().status } );
     } else if( channels::force.is( chan ) ) {
         post( { .type = Event::Type::force, .force = channels::force.const_msg() } );
+    } else if( channels::power_state.is( chan ) ) {
+        post( { .type = Event::Type::power, .power = channels::power_state.const_msg().status } );
     }
 }
 
@@ -127,9 +135,31 @@ ZBUS_CHAN_ADD_OBS( battery_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( calibration_state_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( tare_state_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( force_chan, ui_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( power_state_chan, ui_manager_listener, 0 );
 
 namespace
 {
+
+void handle_power( channels::PowerStatus status )
+{
+    switch( status ) {
+    case channels::PowerStatus::on:
+        ui().on_auto_off_cancelled( now() );
+        return;
+    case channels::PowerStatus::auto_off_warning:
+        ui().on_auto_off_warning( now() );
+        return;
+    case channels::PowerStatus::powering_off:
+        ui().on_power_off( now() );
+        return;
+    case channels::PowerStatus::battery_low:
+        ui().on_battery_low( now() );
+        return;
+    case channels::PowerStatus::power_off_failed:
+        ui().on_power_off_failed( now() );
+        return;
+    }
+}
 
 void handle( const Event &event )
 {
@@ -159,6 +189,9 @@ void handle( const Event &event )
         return;
     case Event::Type::force:
         ui().on_force( event.force.kg, event.force.peak_kg );
+        return;
+    case Event::Type::power:
+        handle_power( event.power );
         return;
     }
 }

@@ -29,6 +29,7 @@ struct FlowTiming {
     std::chrono::milliseconds gg;
     std::chrono::milliseconds battery_low;
     std::chrono::milliseconds update_failed;
+    std::chrono::milliseconds power_off_failed;
 };
 
 enum class Screen : std::uint8_t {
@@ -44,6 +45,7 @@ enum class Screen : std::uint8_t {
     updating,
     update_restarting,
     update_failed,
+    power_off_failed,
 };
 
 class Flow
@@ -63,6 +65,8 @@ public:
     /** @brief The power manager is about to enter ship mode: by the button or auto-off. */
     void on_power_off( std::chrono::milliseconds now ) noexcept;
     void on_battery_low( std::chrono::milliseconds now ) noexcept;
+    /** @brief Still on after all: say so, then the mode's screen. */
+    void on_power_off_failed( std::chrono::milliseconds now ) noexcept;
     void on_update_finished( bool ok, std::chrono::milliseconds now ) noexcept;
 
     void on_tare_started( std::chrono::milliseconds now ) noexcept;

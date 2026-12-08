@@ -232,6 +232,8 @@ fw::Result<> handle( const Event &event )
     case Event::Type::power_off:
         if( pmic_started ) {
             activity().on_power_off();
+        } else {
+            power_manager::publish( channels::PowerStatus::power_off_failed ); // or the hold screen stays
         }
 
         return {};

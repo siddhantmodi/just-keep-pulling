@@ -109,6 +109,36 @@ void Ui::on_tare_finished( bool tared, std::chrono::milliseconds now )
     show( now );
 }
 
+void Ui::on_auto_off_warning( std::chrono::milliseconds now )
+{
+    flow_.on_auto_off_warning( now );
+    show( now );
+}
+
+void Ui::on_auto_off_cancelled( std::chrono::milliseconds now )
+{
+    flow_.on_auto_off_cancelled();
+    show( now );
+}
+
+void Ui::on_power_off( std::chrono::milliseconds now )
+{
+    flow_.on_power_off( now );
+    show( now );
+}
+
+void Ui::on_battery_low( std::chrono::milliseconds now )
+{
+    flow_.on_battery_low( now );
+    show( now );
+}
+
+void Ui::on_power_off_failed( std::chrono::milliseconds now )
+{
+    flow_.on_power_off_failed( now );
+    show( now );
+}
+
 void Ui::on_force( float kg, float peak_kg )
 {
     auto const shown_peak_kg = peak_kg_;
@@ -169,6 +199,21 @@ void Ui::show( std::chrono::milliseconds now )
             break;
         case Screen::unit_splash:
             splash_.emplace( replace_screen( anim ), flow_.unit() );
+            break;
+        case Screen::power_off_hold:
+            screens::power_off_hold( replace_screen( anim ), hold_fill );
+            break;
+        case Screen::gg:
+            screens::gg( replace_screen( anim ) );
+            break;
+        case Screen::off:
+            screens::off( replace_screen( anim ) );
+            break;
+        case Screen::battery_low:
+            screens::battery_low( replace_screen( anim ) );
+            break;
+        case Screen::power_off_failed:
+            message_.emplace( replace_screen( anim ), "power off failed", "hold 10 s to reset" );
             break;
         default:
             return; // not drawn yet: the last screen stays
@@ -247,6 +292,7 @@ lv_obj_t *Ui::replace_screen( lv_screen_load_anim_t anim )
     live_.reset();
     charging_.reset();
     splash_.reset();
+    message_.reset();
     return screen;
 }
 
@@ -258,6 +304,10 @@ StatusBar *Ui::status_bar() noexcept
 
     if( charging_ ) {
         return &charging_->status();
+    }
+
+    if( message_ ) {
+        return &message_->status();
     }
 
     return nullptr;

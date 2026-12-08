@@ -20,6 +20,7 @@ target_include_directories(app PRIVATE
 target_sources(app PRIVATE
     ../src/charging_screen.cpp
     ../src/live_screen.cpp
+    ../src/message_screen.cpp
     ../src/screens.cpp
     ../src/status_bar.cpp
     ../src/ui.cpp

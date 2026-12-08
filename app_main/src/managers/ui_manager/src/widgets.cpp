@@ -77,6 +77,22 @@ lv_obj_t *image( lv_obj_t *parent, lv_image_dsc_t const &icon, std::int32_t x, s
     return obj;
 }
 
+lv_obj_t *progress_bar( lv_obj_t *parent, std::int32_t y )
+{
+    lv_obj_t *const bar = lv_bar_create( parent );
+    lv_obj_set_pos( bar, 14, y );
+    lv_obj_set_size( bar, 100, 14 );
+    lv_obj_set_style_bg_opa( bar, LV_OPA_TRANSP, LV_PART_MAIN );
+    lv_obj_set_style_border_color( bar, lv_color_white(), LV_PART_MAIN );
+    lv_obj_set_style_border_width( bar, 2, LV_PART_MAIN );
+    lv_obj_set_style_radius( bar, 6, LV_PART_MAIN );
+    lv_obj_set_style_pad_all( bar, 3, LV_PART_MAIN );
+    lv_obj_set_style_bg_color( bar, lv_color_white(), LV_PART_INDICATOR );
+    lv_obj_set_style_bg_opa( bar, LV_OPA_COVER, LV_PART_INDICATOR );
+    lv_obj_set_style_radius( bar, 3, LV_PART_INDICATOR );
+    return bar;
+}
+
 void set_visible( lv_obj_t *obj, bool visible )
 {
     if( visible ) {

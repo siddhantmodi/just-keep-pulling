@@ -45,6 +45,9 @@ lv_obj_t *rule( lv_obj_t *parent, std::int32_t y );
 
 lv_obj_t *image( lv_obj_t *parent, lv_image_dsc_t const &icon, std::int32_t x, std::int32_t y );
 
+/** @brief The UI's progress bar, an lv_bar of 0 to 100: rounded, 100 x 14 at x 14 and @p y. */
+lv_obj_t *progress_bar( lv_obj_t *parent, std::int32_t y );
+
 void set_visible( lv_obj_t *obj, bool visible );
 
 } // namespace ui_manager
