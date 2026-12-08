@@ -7,7 +7,7 @@ project(test_ui_model)
 
 target_compile_options(app PRIVATE -Werror)
 
-target_include_directories(app PRIVATE ../inc ../../device_model/inc ../../gesture/inc)
+target_include_directories(app PRIVATE ../inc ../../device_model/inc ../../gesture/inc ../../number_format/inc)
 
 target_sources(app PRIVATE
     ../src/ui_band.cpp

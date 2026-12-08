@@ -14,6 +14,7 @@ namespace ui_model
 
 using device_model::Action;
 using device_model::Mode;
+using number_format::Unit;
 
 Flow::Flow( FlowTiming timing, BandTiming band ) noexcept
     : timing_{ timing }
@@ -24,6 +25,11 @@ Flow::Flow( FlowTiming timing, BandTiming band ) noexcept
 void Flow::after_update() noexcept
 {
     after_update_ = true;
+}
+
+void Flow::set_unit( Unit unit ) noexcept
+{
+    unit_ = unit;
 }
 
 void Flow::on_mode( Mode mode, std::chrono::milliseconds now ) noexcept
@@ -60,6 +66,7 @@ void Flow::on_action( Action action, std::chrono::milliseconds now ) noexcept
     switch( action ) {
     case Action::toggle_unit:
         if( live ) {
+            unit_ = unit_ == Unit::kg ? Unit::lb : Unit::kg;
             show( Screen::unit_splash, now );
         }
 
@@ -165,6 +172,11 @@ Screen Flow::screen() const noexcept
 const Band &Flow::band() const noexcept
 {
     return band_;
+}
+
+Unit Flow::unit() const noexcept
+{
+    return unit_;
 }
 
 Screen Flow::mode_screen() const noexcept

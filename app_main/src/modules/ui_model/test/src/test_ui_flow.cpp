@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "number_format.hpp"
 #include "ui_flow.hpp"
 
 #include <chrono>
@@ -14,6 +15,7 @@
 
 using device_model::Action;
 using device_model::Mode;
+using number_format::Unit;
 using ui_model::BandText;
 using ui_model::Flow;
 using ui_model::Screen;
@@ -106,6 +108,58 @@ TEST_F( UiFlowLiveTest, UnitToggleShowsTheSplash )
 
     flow_.on_deadline( now + 800ms );
     EXPECT_EQ( flow_.screen(), Screen::live );
+}
+
+TEST_F( UiFlowTest, StartsInKilograms )
+{
+    EXPECT_EQ( flow_.unit(), Unit::kg );
+}
+
+TEST_F( UiFlowLiveTest, UnitToggleSwitchesTheUnit )
+{
+    flow_.on_action( Action::toggle_unit, now );
+    EXPECT_EQ( flow_.unit(), Unit::lb );
+
+    flow_.on_deadline( now + 800ms );
+    flow_.on_action( Action::toggle_unit, now + 2s );
+    EXPECT_EQ( flow_.unit(), Unit::kg );
+}
+
+TEST_F( UiFlowLiveTest, ASecondToggleDuringTheSplashSwitchesBack )
+{
+    flow_.on_action( Action::toggle_unit, now );
+    flow_.on_action( Action::toggle_unit, now + 500ms );
+
+    EXPECT_EQ( flow_.unit(), Unit::kg );
+    EXPECT_EQ( flow_.screen(), Screen::unit_splash );
+    EXPECT_EQ( flow_.deadline(), now + 1300ms );
+}
+
+TEST_F( UiFlowTest, TheUnitStaysOffTheLiveScreen )
+{
+    flow_.on_mode( Mode::charging, 1200ms );
+    flow_.on_action( Action::toggle_unit, 5s );
+
+    EXPECT_EQ( flow_.unit(), Unit::kg );
+    EXPECT_EQ( flow_.screen(), Screen::charging );
+}
+
+TEST_F( UiFlowLiveTest, TheUnitStaysDuringTheHold )
+{
+    flow_.on_action( Action::hold_started, now );
+    flow_.on_action( Action::toggle_unit, now + 100ms );
+
+    EXPECT_EQ( flow_.unit(), Unit::kg );
+    EXPECT_EQ( flow_.screen(), Screen::power_off_hold );
+}
+
+TEST_F( UiFlowLiveTest, TheSavedUnitShowsNoSplash )
+{
+    flow_.set_unit( Unit::lb );
+
+    EXPECT_EQ( flow_.unit(), Unit::lb );
+    EXPECT_EQ( flow_.screen(), Screen::live );
+    EXPECT_EQ( flow_.deadline(), std::nullopt );
 }
 
 TEST_F( UiFlowLiveTest, UnitSplashDropsTheBand )

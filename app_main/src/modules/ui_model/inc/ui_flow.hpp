@@ -13,6 +13,7 @@
 #pragma once
 
 #include "device_model.hpp"
+#include "number_format.hpp"
 #include "ui_band.hpp"
 
 #include <chrono>
@@ -53,6 +54,9 @@ public:
     /** @brief After the intro, show update_complete. */
     void after_update() noexcept;
 
+    /** @brief The unit saved from before: no splash. */
+    void set_unit( number_format::Unit unit ) noexcept;
+
     void on_mode( device_model::Mode mode, std::chrono::milliseconds now ) noexcept;
     void on_action( device_model::Action action, std::chrono::milliseconds now ) noexcept;
 
@@ -73,6 +77,7 @@ public:
 
     [[nodiscard]] Screen screen() const noexcept;
     [[nodiscard]] const Band &band() const noexcept;
+    [[nodiscard]] number_format::Unit unit() const noexcept;
 
 private:
     [[nodiscard]] Screen mode_screen() const noexcept;
@@ -82,6 +87,7 @@ private:
     Band band_;
     Screen screen_{ Screen::intro };
     device_model::Mode mode_{ device_model::Mode::booting };
+    number_format::Unit unit_{ number_format::Unit::kg };
     bool after_update_{ false };
     std::optional<std::chrono::milliseconds> deadline_;
 };
