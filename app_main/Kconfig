@@ -4,6 +4,10 @@ menu "Zephyr"
 source "Kconfig.zephyr"
 endmenu
 
+# Debug builds: a stack overflow faults instead of corrupting the memory next to it, where the CPU can tell.
+configdefault HW_STACK_PROTECTION
+	default y if ASSERT
+
 module = APP_MAIN
 module-str = app_main
 source "subsys/logging/Kconfig.template.log_config"
