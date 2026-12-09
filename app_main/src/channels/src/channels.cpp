@@ -31,3 +31,5 @@ ZBUS_CHAN_DEFINE( force_chan, channels::Force, nullptr, nullptr, ZBUS_OBSERVERS_
 // An event, never read back, so the initial value is only a placeholder.
 ZBUS_CHAN_DEFINE( tare_state_chan, channels::TareState, nullptr, nullptr, ZBUS_OBSERVERS_EMPTY, ZBUS_MSG_INIT( channels::TareStatus::failed ) );
 ZBUS_CHAN_DEFINE( power_state_chan, channels::PowerState, nullptr, nullptr, ZBUS_OBSERVERS_EMPTY, ZBUS_MSG_INIT( channels::PowerStatus::on ) );
+// An event, never read back, so the initial value is only a placeholder.
+ZBUS_CHAN_DEFINE( update_chan, firmware_update::State, nullptr, nullptr, ZBUS_OBSERVERS_EMPTY, ZBUS_MSG_INIT( firmware_update::Status::failed, 0 ) );

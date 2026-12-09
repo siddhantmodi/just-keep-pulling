@@ -11,6 +11,7 @@
 
 #include "channels.hpp"
 #include "device_model.hpp"
+#include "firmware_update.hpp"
 #include "ui.hpp"
 
 #include <zephyr/app_version.h>
@@ -45,6 +46,7 @@ struct Event {
         tare,        // a tare started or ended (tare)
         force,       // a reading for the display (force)
         power,       // the power manager's state (power)
+        update,      // a firmware upload's progress (update)
     };
 
     Type type;
@@ -55,6 +57,7 @@ struct Event {
     channels::TareStatus tare;
     channels::Force force;
     channels::PowerStatus power;
+    firmware_update::State update;
 };
 
 static_assert( std::is_trivially_copyable_v<Event>, "events are copied through a k_msgq" );
@@ -124,6 +127,8 @@ void on_message( const zbus_channel *chan )
         post( { .type = Event::Type::force, .force = channels::force.const_msg() } );
     } else if( channels::power_state.is( chan ) ) {
         post( { .type = Event::Type::power, .power = channels::power_state.const_msg().status } );
+    } else if( channels::update.is( chan ) ) {
+        post( { .type = Event::Type::update, .update = channels::update.const_msg() } );
     }
 }
 
@@ -138,6 +143,7 @@ ZBUS_CHAN_ADD_OBS( calibration_state_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( tare_state_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( force_chan, ui_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( power_state_chan, ui_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( update_chan, ui_manager_listener, 0 );
 
 namespace
 {
@@ -194,6 +200,14 @@ void handle( const Event &event )
         return;
     case Event::Type::power:
         handle_power( event.power );
+        return;
+    case Event::Type::update:
+        if( event.update.status == firmware_update::Status::running ) {
+            ui().on_update_progress( event.update.percent );
+        } else {
+            ui().on_update_finished( event.update.status == firmware_update::Status::restarting, now() );
+        }
+
         return;
     }
 }

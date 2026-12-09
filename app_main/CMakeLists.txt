@@ -18,6 +18,7 @@ add_subdirectory_ifdef(CONFIG_ZBUS src/channels)
 # Modules: pure logic, no Zephyr
 add_subdirectory(src/modules/calibration)
 add_subdirectory(src/modules/device_model)
+add_subdirectory(src/modules/firmware_update)
 add_subdirectory(src/modules/gesture)
 add_subdirectory(src/modules/number_format)
 add_subdirectory(src/modules/progressor)
@@ -32,6 +33,7 @@ add_subdirectory_ifdef(CONFIG_APP_BLE_SVC src/services/ble_svc)
 add_subdirectory_ifdef(CONFIG_APP_PMIC_SVC src/services/pmic_svc)
 add_subdirectory_ifdef(CONFIG_APP_LED_SVC src/services/led_svc)
 add_subdirectory_ifdef(CONFIG_APP_BUTTON_SVC src/services/button_svc)
+add_subdirectory_ifdef(CONFIG_APP_UPDATE_SVC src/services/update_svc)
 
 # Managers: own a thread and an event queue; the only callers of single-threaded services
 add_subdirectory_ifdef(CONFIG_APP_DEVICE_MANAGER src/managers/device_manager)

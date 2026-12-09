@@ -11,6 +11,7 @@
 
 #include "channels.hpp"
 #include "device_model.hpp"
+#include "firmware_update.hpp"
 #include "gesture.hpp"
 
 #include <zephyr/kernel.h>
@@ -39,6 +40,7 @@ struct Event {
         warning,      // the auto-off warning
         powering_off, // by the button, auto-off or a low battery
         power_on,     // the warning cancelled, or a power-off failed or stopped by USB
+        update,       // a firmware upload's progress (update)
         deadline,     // the deadline timer
     };
 
@@ -46,6 +48,7 @@ struct Event {
     gesture::Gesture gesture;
     bool active;
     channels::TareStatus tare;
+    firmware_update::Status update;
 };
 
 static_assert( std::is_trivially_copyable_v<Event>, "events are copied through a k_msgq" );
@@ -117,6 +120,8 @@ void on_message( const zbus_channel *chan )
             post( { .type = Event::Type::powering_off } );
             break;
         }
+    } else if( channels::update.is( chan ) ) {
+        post( { .type = Event::Type::update, .update = channels::update.const_msg().status } );
     }
 }
 
@@ -130,6 +135,7 @@ ZBUS_CHAN_ADD_OBS( battery_chan, device_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( calibration_state_chan, device_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( tare_state_chan, device_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( power_state_chan, device_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( update_chan, device_manager_listener, 0 );
 
 namespace
 {
@@ -171,6 +177,14 @@ std::optional<Action> handle( const Event &event )
         return std::nullopt;
     case Event::Type::power_on:
         model().on_power_on();
+        return std::nullopt;
+    case Event::Type::update:
+        if( event.update == firmware_update::Status::running ) {
+            model().on_update_started();
+        } else {
+            model().on_update_finished( event.update == firmware_update::Status::restarting );
+        }
+
         return std::nullopt;
     case Event::Type::deadline:
         return model().on_deadline( now() );

@@ -73,6 +73,11 @@ void Activity::on_button()
     reset();
 }
 
+void Activity::on_update()
+{
+    reset();
+}
+
 void Activity::on_power_off()
 {
     if( !external_power_ ) {

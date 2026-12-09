@@ -12,6 +12,7 @@
 #pragma once
 
 #include "device_model.hpp"
+#include "firmware_update.hpp"
 #include "gesture.hpp"
 #include "progressor.hpp"
 
@@ -127,7 +128,7 @@ struct DeviceAction {
 } // namespace channels
 
 ZBUS_CHAN_DECLARE( progressor_command_chan, ble_chan, measurement_state_chan, battery_chan, config_command_chan, calibration_state_chan, pull_chan,
-                   button_chan, device_mode_chan, device_action_chan, force_chan, tare_state_chan, power_state_chan );
+                   button_chan, device_mode_chan, device_action_chan, force_chan, tare_state_chan, power_state_chan, update_chan );
 
 namespace channels
 {
@@ -163,5 +164,7 @@ inline constexpr fw::ChannelRef<Force> force{ force_chan };
 inline constexpr fw::ChannelRef<DeviceAction> device_action{ device_action_chan };
 /** @brief Published by the power manager as its state changes. */
 inline constexpr fw::ChannelRef<PowerState> power_state{ power_state_chan };
+/** @brief Published by update_svc as a firmware upload goes: at most once per percent. */
+inline constexpr fw::ChannelRef<firmware_update::State> update{ update_chan };
 
 } // namespace channels

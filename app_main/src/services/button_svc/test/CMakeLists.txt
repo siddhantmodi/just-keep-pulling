@@ -12,6 +12,7 @@ target_compile_options(app PRIVATE -Werror)
 target_include_directories(app PRIVATE
     ../../../channels/inc
     ../../../modules/device_model/inc
+    ../../../modules/firmware_update/inc
     ../../../modules/gesture/inc
     ../../../modules/progressor/inc
 )

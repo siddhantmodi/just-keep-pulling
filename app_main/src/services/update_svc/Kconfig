@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config APP_UPDATE_SVC
+	bool "Firmware update service"
+	depends on MCUMGR_GRP_IMG && MCUBOOT_IMG_MANAGER && REBOOT && BT && ZBUS
+	select MCUMGR_MGMT_NOTIFICATION_HOOKS
+	select MCUMGR_GRP_IMG_UPLOAD_CHECK_HOOK
+	select MCUMGR_GRP_IMG_STATUS_HOOKS
+	help
+	  Publishes a firmware upload's progress over MCUmgr on the update
+	  channel. Once the image is in, it marks it for a test boot and
+	  restarts into it.
+
+module = APP_UPDATE_SVC
+module-str = update_svc
+source "subsys/logging/Kconfig.template.log_config"

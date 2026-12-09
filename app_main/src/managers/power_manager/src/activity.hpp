@@ -5,12 +5,12 @@
  * Counts idle time in steps of activity_check_interval: each check() without
  * activity adds one. Commands (except battery polls, as Crimpdeq), configuration
  * requests, connections, a measurement starting or stopping, pulls during a
- * measurement and button gestures are activity: a measurement nobody pulls on
- * idles like any connection. One check before the idle timeout (longer while a
- * client is connected) it publishes the auto-off warning, which activity
- * cancels; at the timeout it starts the Shutdown, as it does when the device
- * asks (a long press). It doesn't count while one runs, and starts again from
- * zero if it fails.
+ * measurement, button gestures and a firmware upload's progress are activity:
+ * a measurement nobody pulls on idles like any connection. One check before the
+ * idle timeout (longer while a client is connected) it publishes the auto-off
+ * warning, which activity cancels; at the timeout it starts the Shutdown, as it
+ * does when the device asks (a long press). It doesn't count while one runs,
+ * and starts again from zero if it fails.
  * On USB power none of this happens: the device is charging.
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -55,6 +55,9 @@ public:
 
     /** @brief Any gesture is activity. */
     void on_button();
+
+    /** @brief A firmware upload's progress is activity. */
+    void on_update();
 
     /** @brief The device asks to power off. */
     void on_power_off();

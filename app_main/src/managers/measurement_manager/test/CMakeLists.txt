@@ -15,6 +15,7 @@ target_include_directories(app PRIVATE
     ../../../channels/inc
     ../../../modules/calibration/inc
     ../../../modules/device_model/inc
+    ../../../modules/firmware_update/inc
     ../../../modules/gesture/inc
     ../../../modules/progressor/inc
     ../../../modules/pull_tracker/inc

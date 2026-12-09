@@ -186,7 +186,7 @@ The device can't turn off while USB is connected. While USB is connected, only t
 ## Firmware update
 
 - **During the upload:** `19_updating`, with the title `updating`, the progress bar and `NN%` from firmware. With USB connected, the bolt shows in the status bar (`20_updating_charging`). Bluetooth is solid, because a phone is connected. Buttons are ignored, and auto-off is paused.
-- **Upload done, rebooting:** show `21_update_restarting` (`restarting` / `one moment`) just before the reboot.
+- **Upload done, rebooting:** show `21_update_restarting` (`restarting` / `one moment`). The device restarts into the new firmware 2 s after the upload, or sooner if the phone resets it.
   The panel keeps its image while the MCU resets, so this stays visible through MCUboot. Don't clear the panel until the intro.
   EXTCOMIN isn't toggled while MCUboot runs; that's fine for a few seconds.
 - **After the reboot:** intro, then `22_update_complete` (`update complete` / `firmware v1.4.0`) for 2 s, then the live or charging screen.

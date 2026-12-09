@@ -105,13 +105,14 @@ TEST_F( ActivityTest, WaitsLongerWithAClient )
 TEST_F( ActivityTest, ActivityCancelsTheWarning )
 {
     using Act = void ( * )( power_manager::Activity & );
-    const std::array<std::pair<const char *, Act>, 7> kinds{ {
+    const std::array<std::pair<const char *, Act>, 8> kinds{ {
         { "command", []( power_manager::Activity &activity ) { activity.on_command( Opcode::tare ); } },
         { "configuration", []( power_manager::Activity &activity ) { activity.on_configuration(); } },
         { "connection", []( power_manager::Activity &activity ) { activity.on_client_connection( true ); } },
         { "measurement", []( power_manager::Activity &activity ) { activity.on_measurement(); } },
         { "pull", []( power_manager::Activity &activity ) { activity.on_pull(); } },
         { "button", []( power_manager::Activity &activity ) { activity.on_button(); } },
+        { "update", []( power_manager::Activity &activity ) { activity.on_update(); } },
         { "usb", []( power_manager::Activity &activity ) { activity.on_external_power( true ); } },
     } };
 
@@ -169,6 +170,13 @@ TEST_F( ActivityTest, ButtonGesturesKeepItAwake )
 {
     idle_for( 200s );
     activity_.on_button();
+    EXPECT_EQ( activity_.idle(), 0s );
+}
+
+TEST_F( ActivityTest, AnUpdateKeepsItAwake )
+{
+    idle_for( 200s );
+    activity_.on_update();
     EXPECT_EQ( activity_.idle(), 0s );
 }
 

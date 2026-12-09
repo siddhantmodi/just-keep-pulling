@@ -15,6 +15,7 @@ target_include_directories(app PRIVATE
     ../src
     ../../../channels/inc
     ../../../modules/device_model/inc
+    ../../../modules/firmware_update/inc
     ../../../modules/gesture/inc
     ../../../modules/progressor/inc
     ../../../services/ble_svc/inc
