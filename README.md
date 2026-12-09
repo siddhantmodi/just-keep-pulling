@@ -141,10 +141,10 @@ To see the display, run it in an SDL window (128 x 128, shown 4x). It needs an X
 ```sh
 west build -b native_sim/native/64 -d build/app_main-display just-keep-pulling/app_main -- \
   -DEXTRA_CONF_FILE="debug.conf;sim/display_sim.conf" -DEXTRA_DTC_OVERLAY_FILE=sim/display_sim.overlay
-build/app_main-display/app_main/zephyr/zephyr.exe
+build/app_main-display/app_main/zephyr/zephyr.exe --uart_stdinout
 ```
 
-A click in the window is the button, U plugs USB in or out, and holding P pulls: up to 35 kg over 3 s, and back down as you let go. Powering off closes the window, as the device switches off.
+The logs and the debug shell are in the terminal. A click in the window is the button, U plugs USB in or out, and holding P pulls: up to 35 kg over 3 s, and back down as you let go. Powering off closes the window, as the device switches off.
 
 To connect a phone, give the sim a USB Bluetooth dongle running Zephyr's `hci_usb` sample (`2fe3:000b`). Bumble serves the dongle on a TCP port; leave it running while you rebuild and rerun the sim:
 
@@ -152,7 +152,7 @@ To connect a phone, give the sim a USB Bluetooth dongle running Zephyr's `hci_us
 # Terminal 1 (without BUMBLE_LOGLEVEL, it logs every HCI packet)
 BUMBLE_LOGLEVEL=warning bumble-hci-bridge tcp-server:_:9000 usb:2fe3:000b
 # Terminal 2
-build/app_main-display/app_main/zephyr/zephyr.exe --bt-dev=127.0.0.1:9000
+build/app_main-display/app_main/zephyr/zephyr.exe --uart_stdinout --bt-dev=127.0.0.1:9000
 ```
 
 Settings are kept across runs in `flash.bin` in the current directory; `-flash_erase` starts afresh.
