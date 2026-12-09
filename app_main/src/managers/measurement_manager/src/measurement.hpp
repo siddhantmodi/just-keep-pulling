@@ -3,8 +3,8 @@
  * @brief measurement_manager::Measurement: the measurement manager's logic, with no thread of its own.
  *
  * The manager thread (measurement_manager.cpp) takes Events off its queue and
- * calls handle(); while sampling (measuring or taring), it calls sample()
- * between events. Tests call both directly.
+ * calls handle(); between events, it calls sample() as mode() says: at full
+ * rate at once, idle every idle_interval. Tests call both directly.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,6 +17,7 @@
 #include "progressor.hpp"
 #include "pull_tracker.hpp"
 #include "sample_stats.hpp"
+#include "sampling.hpp"
 #include "tare.hpp"
 
 #include <array>
@@ -48,6 +49,10 @@ inline constexpr tare::Config tare_config{
     .steady_kg = tare_steady_kg, .steady_for = std::chrono::milliseconds{ 200 }, .timeout = std::chrono::seconds{ 2 } };
 /** @brief The display's reading is the mean over this long, so its last digit doesn't flicker (UI spec). */
 inline constexpr std::chrono::milliseconds display_interval{ 100 };
+/** @brief With nothing going on, the live screen gets a reading this often (UI spec: 4-5 a second). */
+inline constexpr std::chrono::milliseconds idle_interval{ 200 };
+/** @brief The UI spec's: full rate on a move of more than 0.3 kg, back to idle after 10 s without one. */
+inline constexpr sampling::Config sampling_config{ .change_kg = 0.3F, .quiet_for = std::chrono::seconds{ 10 } };
 /** @brief A pull is reported at most this often: the power manager only checks for activity every 10 s. */
 inline constexpr std::chrono::seconds pull_report_interval{ 10 };
 /** @brief Consecutive failed reads after which the measurement stops, rather than retrying forever. */
@@ -70,6 +75,7 @@ struct Event {
         ble,
         config_command,
         tare_request, // from the device: the button, boot or unplugging
+        device_mode,
     };
 
     Type type;
@@ -77,6 +83,7 @@ struct Event {
         progressor::Command command;
         channels::BleState ble;
         channels::ConfigCommand config_command;
+        channels::DeviceMode device_mode;
     };
 
     [[nodiscard]] static Event from( const progressor::Command &command ) noexcept
@@ -100,6 +107,14 @@ struct Event {
         Event event{};
         event.type = Type::config_command;
         event.config_command = command;
+        return event;
+    }
+
+    [[nodiscard]] static Event from( const channels::DeviceMode &mode ) noexcept
+    {
+        Event event{};
+        event.type = Type::device_mode;
+        event.device_mode = mode;
         return event;
     }
 
@@ -133,17 +148,18 @@ public:
         return measuring_;
     }
 
-    /** @brief The load cell is sampling: for a measurement, a tare or both. */
-    [[nodiscard]] bool sampling() const noexcept
+    /** @brief How the load cell samples: not at all, one idle reading per sample(), or continuously. */
+    [[nodiscard]] sampling::Mode mode() const noexcept
     {
-        return rate_.has_value();
+        return mode_;
     }
 
     /**
-     * @brief While sampling, wait for the next sample, track it for the display
-     *        and any tare, and while measuring add it to the batch, sending the
-     *        batch once full. Fails with operation_not_permitted when not
-     *        sampling, and with the load cell's error when a read fails.
+     * @brief Take the next sample (idle: start, read once and stop; full rate:
+     *        wait for the next), track it for the display and any tare, and
+     *        while measuring add it to the batch, sending the batch once full.
+     *        Fails with operation_not_permitted when off, and with the load
+     *        cell's error when a read fails.
      *
      * Timestamps count microseconds from one sample period before the
      * measurement's first sample, as if sampling had started at 0.
@@ -159,6 +175,8 @@ public:
 private:
     fw::Result<> on_command( const progressor::Command &command );
     fw::Result<> on_ble( const channels::BleState &state );
+    /** @brief The live screen is the normal mode: it wants readings, and brings them back after failed reads. */
+    fw::Result<> on_device_mode( const channels::DeviceMode &mode );
     /** @brief Calibrate or set the sample rate, publishing the calibration state as it goes. */
     fw::Result<> on_config_command( const channels::ConfigCommand &command );
     fw::Result<> add_calibration_point( float kg );
@@ -175,8 +193,14 @@ private:
     fw::Result<> stop_measurement( bool send_pending );
     /** @brief Start the load cell at @p rate. */
     fw::Result<> start_load_cell( hal::SampleRate rate );
-    /** @brief Stop the load cell once neither a measurement nor a tare needs it. */
-    fw::Result<> idle_load_cell();
+    /** @brief Run the load cell as the pacer says: continuously at full rate, otherwise stopped between idle readings. */
+    fw::Result<> follow_mode();
+    /** @brief The next conversion, starting the load cell if it could not start before. */
+    fw::Result<load_cell_svc::ForceSample> read_next();
+    /** @brief Start the load cell, read one conversion, and stop it. */
+    fw::Result<load_cell_svc::ForceSample> read_once();
+    /** @brief Log a failed read; after max_read_failures, stop sampling until something asks again. */
+    void on_read_failure( std::errc error );
     /** @brief Add the sample, taken at @p rate, to the batch, sending it once full. */
     void stream( const load_cell_svc::ForceSample &sample, hal::SampleRate rate );
     /** @brief Look for a steady reading to zero at, sampling until one comes; a tare during a tare is ignored. */
@@ -196,12 +220,12 @@ private:
     void log_stats() const;
     /** @brief Publish channels::measurement_state: a measurement starting or stopping is activity for the power manager. */
     void publish_state() const;
-    /** @brief Feed the pull tracker, and report what it and the display need. */
-    void track( const load_cell_svc::ForceSample &sample );
+    /** @brief Feed the pull tracker, and report what it and the display need; @p idle readings show as they are. */
+    void track( const load_cell_svc::ForceSample &sample, bool idle );
     /** @brief Publish channels::pull while a pull is on, at most every pull_report_interval. */
     void report_pull( const load_cell_svc::ForceSample &sample );
-    /** @brief Publish channels::force once display_interval of samples is in. */
-    void report_force( const load_cell_svc::ForceSample &sample );
+    /** @brief Publish channels::force once display_interval of samples is in, or at once for an @p idle reading. */
+    void report_force( const load_cell_svc::ForceSample &sample, bool idle );
     /** @brief Publish channels::force now, starting a new mean. */
     void publish_force( float kg );
     /** @brief Samples per batch: what one notification carries, and no more than max_batch_duration of them. */
@@ -211,6 +235,10 @@ private:
     ble_svc::IClient &client_;
     progressor::ProgressorId id_;
     std::optional<hal::SampleRate> rate_; // the load cell's; empty: stopped
+    sampling::Pacer pacer_{ sampling_config };
+    sampling::Mode mode_{ sampling::Mode::off };
+    std::chrono::microseconds latest_{ 0 }; // the last sample's timestamp: the pacer's clock
+    bool stalled_{ false };                 // reads kept failing
     bool measuring_{ false };
     std::optional<std::uint64_t> origin_us_;
     std::optional<std::uint64_t> last_pull_us_;

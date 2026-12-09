@@ -2,7 +2,7 @@
  * @file measurement_manager.cpp
  * @brief The measurement manager's plumbing: zbus listeners feeding its event
  *        queue, and the thread that hands events to measurement_manager::Measurement
- *        and, while sampling, samples between them.
+ *        and samples between them, as its mode says.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -15,6 +15,7 @@
 #include "identity_svc.hpp"
 #include "load_cell_svc.hpp"
 #include "measurement.hpp"
+#include "sampling.hpp"
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -63,6 +64,9 @@ void on_message( const zbus_channel *chan )
         event = measurement_manager::Event::from( channels::config_command.const_msg() );
     } else if( channels::device_action.is( chan ) && channels::device_action.const_msg().action == device_model::Action::tare ) {
         event = measurement_manager::Event::tare_request();
+    } else if( IS_ENABLED( CONFIG_APP_UI_MANAGER ) && channels::device_mode.is( chan ) ) {
+        // Idle readings are for the live screen: none without one.
+        event = measurement_manager::Event::from( channels::device_mode.const_msg() );
     } else {
         return;
     }
@@ -72,20 +76,42 @@ void on_message( const zbus_channel *chan )
     }
 }
 
+/** @brief How long to wait for an event before the next sample. */
+k_timeout_t until_sample( sampling::Mode mode, k_timepoint_t idle_reading )
+{
+    switch( mode ) {
+    case sampling::Mode::full:
+        return K_NO_WAIT; // sample() waits for the ADC
+    case sampling::Mode::idle:
+        return sys_timepoint_timeout( idle_reading );
+    case sampling::Mode::off:
+        break;
+    }
+
+    return K_FOREVER;
+}
+
 /**
- * @brief Events first, in order; while sampling, one sample between them.
- *        sample() waits for the ADC, so a command waits at most one sample period.
+ * @brief Events first, in order; between them, samples as the mode says. A
+ *        command waits at most one sample period, or one idle reading.
  */
 void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
 {
+    // In kernel time: the ADC's timestamps may count from another origin.
+    k_timepoint_t idle_reading = sys_timepoint_calc( K_NO_WAIT );
     while( true ) {
-        auto event = events.get( measurement().sampling() ? K_NO_WAIT : K_FOREVER );
+        auto const mode = measurement().mode();
+        auto event = events.get( until_sample( mode, idle_reading ) );
         if( event ) {
             if( auto ret = measurement().handle( *event ); !ret ) {
                 LOG_ERR( "event %u failed: %d", static_cast<unsigned>( event->type ), fw::err::to_zephyr( ret.error() ) );
             }
-        } else if( measurement().sampling() ) {
-            // Failures are logged by the manager, which stops measuring if they persist.
+        } else if( mode != sampling::Mode::off ) {
+            if( mode == sampling::Mode::idle ) {
+                idle_reading = sys_timepoint_calc( K_MSEC( measurement_manager::idle_interval.count() ) );
+            }
+
+            // Failures are logged by the manager, which stops sampling if they persist.
             std::ignore = measurement().sample();
         }
 
@@ -102,6 +128,7 @@ ZBUS_CHAN_ADD_OBS( progressor_command_chan, measurement_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( ble_chan, measurement_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( config_command_chan, measurement_manager_listener, 0 );
 ZBUS_CHAN_ADD_OBS( device_action_chan, measurement_manager_listener, 0 );
+ZBUS_CHAN_ADD_OBS( device_mode_chan, measurement_manager_listener, 0 );
 
 // Created suspended; start() runs it once main() has initialized the services.
 // NOLINTNEXTLINE(modernize-avoid-c-arrays): the Zephyr macro declares the thread's stack.

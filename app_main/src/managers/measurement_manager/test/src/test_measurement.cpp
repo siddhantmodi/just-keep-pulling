@@ -31,6 +31,7 @@ namespace
 using channels::TareStatus;
 using measurement_manager::Event;
 using progressor::Opcode;
+using sampling::Mode;
 using testing::_;
 using testing::ElementsAre;
 using testing::NiceMock;
@@ -83,6 +84,11 @@ channels::CalibrationState calibration_state()
 Event connection( bool connected )
 {
     return Event::from( channels::BleState{ .connected = connected } );
+}
+
+Event device_mode( device_model::Mode mode )
+{
+    return Event::from( channels::DeviceMode{ .mode = mode } );
 }
 
 std::uint32_t read_u32( const std::vector<std::uint8_t> &bytes, std::size_t at )
@@ -209,6 +215,20 @@ protected:
                 } );
     }
 
+    void go_live()
+    {
+        ASSERT_TRUE( measurement_.handle( device_mode( device_model::Mode::normal ) ) );
+    }
+
+    /** @brief Idle readings at 0, then @p kg: a change if far enough. */
+    void move_to( float kg )
+    {
+        hold( 0.0F );
+        sample( 1 );
+        hold( kg );
+        sample( 1 );
+    }
+
     void sample( unsigned count )
     {
         for( unsigned i = 0; i < count; ++i ) {
@@ -231,7 +251,7 @@ TEST_F( MeasurementTest, StartLeavesTheLoadCellAlone )
     EXPECT_CALL( load_cell_, start( _ ) ).Times( 0 );
     EXPECT_CALL( load_cell_, set_zero( _ ) ).Times( 0 );
     measurement_.start();
-    EXPECT_FALSE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::off );
 }
 
 TEST_F( MeasurementTest, StartMeasurementSamplesAtTheConfiguredRateAndAsksForStreaming )
@@ -663,7 +683,7 @@ TEST_F( MeasurementTest, ATareSamplesUntilTheReadingHoldsSteadyThenZeroesThere )
 
     ASSERT_TRUE( measurement_.handle( command( Opcode::tare ) ) );
     EXPECT_THAT( tares(), ElementsAre( TareStatus::running ) );
-    EXPECT_TRUE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::full );
     EXPECT_FALSE( measurement_.measuring() );
 
     sample( 4 ); // 150 ms steady
@@ -674,7 +694,7 @@ TEST_F( MeasurementTest, ATareSamplesUntilTheReadingHoldsSteadyThenZeroesThere )
     EXPECT_CALL( load_cell_, stop() );
     sample( 1 ); // 200 ms
     EXPECT_THAT( tares(), ElementsAre( TareStatus::tared ) );
-    EXPECT_FALSE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::off );
 }
 
 TEST_F( MeasurementTest, TheDeviceAsksForTaresToo )
@@ -763,7 +783,7 @@ TEST_F( MeasurementTest, AMeasurementStartedDuringATareOutlastsIt )
     sample( 5 );
 
     EXPECT_THAT( tares(), ElementsAre( TareStatus::running, TareStatus::tared ) );
-    EXPECT_TRUE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::full );
 }
 
 TEST_F( MeasurementTest, AnAppDisconnectingDuringATareStillCompletesIt )
@@ -776,7 +796,7 @@ TEST_F( MeasurementTest, AnAppDisconnectingDuringATareStillCompletesIt )
 
     ASSERT_TRUE( measurement_.handle( connection( false ) ) );
     EXPECT_FALSE( measurement_.measuring() );
-    EXPECT_TRUE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::full );
 
     testing::Mock::VerifyAndClearExpectations( &load_cell_ );
     testing::InSequence const in_order;
@@ -784,7 +804,7 @@ TEST_F( MeasurementTest, AnAppDisconnectingDuringATareStillCompletesIt )
     EXPECT_CALL( load_cell_, stop() );
     sample( 3 );
     EXPECT_THAT( tares(), ElementsAre( TareStatus::running, TareStatus::tared ) );
-    EXPECT_FALSE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::off );
 }
 
 TEST_F( MeasurementTest, ACalibrationPointCancelsATare )
@@ -798,7 +818,7 @@ TEST_F( MeasurementTest, ACalibrationPointCancelsATare )
     EXPECT_TRUE( measurement_.handle( add_point( 5.0F ) ) );
 
     EXPECT_THAT( tares(), ElementsAre( TareStatus::running, TareStatus::failed ) );
-    EXPECT_FALSE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::off );
 }
 
 TEST_F( MeasurementTest, ATareFailsWhenTheLoadCellDoesNotStart )
@@ -808,7 +828,7 @@ TEST_F( MeasurementTest, ATareFailsWhenTheLoadCellDoesNotStart )
     EXPECT_EQ( measurement_.handle( command( Opcode::tare ) ), std::unexpected( std::errc::io_error ) );
 
     EXPECT_THAT( tares(), ElementsAre( TareStatus::running, TareStatus::failed ) );
-    EXPECT_FALSE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::off );
 }
 
 TEST_F( MeasurementTest, RepeatedFailedReadsFailATare )
@@ -822,7 +842,159 @@ TEST_F( MeasurementTest, RepeatedFailedReadsFailATare )
     }
 
     EXPECT_THAT( tares(), ElementsAre( TareStatus::running, TareStatus::failed ) );
-    EXPECT_FALSE( measurement_.sampling() );
+    EXPECT_EQ( measurement_.mode(), Mode::off );
+}
+
+// --- Sampling for the live screen -----------------------------------------
+
+TEST_F( MeasurementTest, OffUntilTheLiveScreenIsUp )
+{
+    EXPECT_EQ( measurement_.mode(), Mode::off );
+
+    go_live();
+    EXPECT_EQ( measurement_.mode(), Mode::idle );
+}
+
+TEST_F( MeasurementTest, AnIdleReadingStartsTheLoadCellReadsOnceAndStopsIt )
+{
+    use_rate( hal::SampleRate::sps90 );
+    go_live();
+    testing::InSequence const in_order;
+    EXPECT_CALL( load_cell_, start( hal::SampleRate::sps90 ) );
+    EXPECT_CALL( load_cell_, read( hal::read_timeout( hal::SampleRate::sps90 ) ) );
+    EXPECT_CALL( load_cell_, stop() );
+
+    EXPECT_TRUE( measurement_.sample() );
+    EXPECT_EQ( measurement_.mode(), Mode::idle );
+}
+
+TEST_F( MeasurementTest, TheLiveScreenShowsEachIdleReadingAsItIs )
+{
+    go_live();
+    ASSERT_TRUE( channels::force.publish( unread, K_NO_WAIT ) );
+    hold( 0.25F );
+
+    sample( 1 );
+    EXPECT_FLOAT_EQ( force().kg, 0.25F );
+}
+
+TEST_F( MeasurementTest, AMoveOfMoreThan300GramsSamplesAtFullRate )
+{
+    go_live();
+    EXPECT_CALL( load_cell_, start( _ ) ).Times( 3 ); // two idle readings, then for good
+    EXPECT_CALL( load_cell_, stop() ).Times( 2 );
+
+    move_to( 0.5F );
+    EXPECT_EQ( measurement_.mode(), Mode::full );
+    sample( 3 );
+}
+
+TEST_F( MeasurementTest, AMoveOf300GramsStaysIdle )
+{
+    go_live();
+
+    move_to( 0.3F );
+    EXPECT_EQ( measurement_.mode(), Mode::idle );
+}
+
+TEST_F( MeasurementTest, BackToIdleAfterTenQuietSeconds )
+{
+    use_rate( hal::SampleRate::sps20 );
+    go_live();
+    move_to( 0.5F );
+
+    sample( 199 ); // 9.95 s later
+    EXPECT_EQ( measurement_.mode(), Mode::full );
+
+    EXPECT_CALL( load_cell_, stop() );
+    sample( 1 ); // 10 s
+    EXPECT_EQ( measurement_.mode(), Mode::idle );
+}
+
+TEST_F( MeasurementTest, APullStaysAtFullRateUntilTenSecondsAfterLettingGo )
+{
+    use_rate( hal::SampleRate::sps20 );
+    go_live();
+    move_to( 30.0F );
+    sample( 400 ); // 20 s steady
+    EXPECT_EQ( measurement_.mode(), Mode::full );
+
+    hold( 0.0F );
+    sample( 200 ); // 9.95 s after letting go; the peak reset 5.3 s after
+    EXPECT_EQ( measurement_.mode(), Mode::full );
+
+    sample( 1 );
+    EXPECT_EQ( measurement_.mode(), Mode::idle );
+}
+
+TEST_F( MeasurementTest, ATareKeepsFullRateAfterIt )
+{
+    use_rate( hal::SampleRate::sps20 );
+    go_live();
+    hold( 0.0F );
+    EXPECT_CALL( load_cell_, start( _ ) );
+    EXPECT_CALL( load_cell_, stop() ).Times( 0 );
+
+    ASSERT_TRUE( measurement_.handle( command( Opcode::tare ) ) );
+    sample( 5 );
+
+    EXPECT_THAT( tares(), ElementsAre( TareStatus::running, TareStatus::tared ) );
+    EXPECT_EQ( measurement_.mode(), Mode::full );
+}
+
+TEST_F( MeasurementTest, NothingSamplesWhileCharging )
+{
+    go_live();
+    move_to( 0.5F );
+    EXPECT_CALL( load_cell_, stop() );
+
+    ASSERT_TRUE( measurement_.handle( device_mode( device_model::Mode::charging ) ) );
+
+    EXPECT_EQ( measurement_.mode(), Mode::off );
+    EXPECT_EQ( measurement_.sample(), std::unexpected( std::errc::operation_not_permitted ) );
+}
+
+TEST_F( MeasurementTest, AFullRateThatCouldNotStartIsTriedAtTheNextSample )
+{
+    go_live();
+    hold( 0.0F );
+    sample( 1 );
+    hold( 0.5F );
+    EXPECT_CALL( load_cell_, start( _ ) )
+        .WillOnce( Return( fw::Result<>{} ) ) // the idle reading
+        .WillOnce( Return( std::unexpected( std::errc::io_error ) ) )
+        .WillOnce( Return( fw::Result<>{} ) );
+
+    EXPECT_TRUE( measurement_.sample() );
+    EXPECT_EQ( measurement_.mode(), Mode::full );
+    EXPECT_TRUE( measurement_.sample() );
+}
+
+TEST_F( MeasurementTest, RepeatedFailedIdleReadingsStopThemUntilTheLiveScreenComesBack )
+{
+    go_live();
+    ON_CALL( load_cell_, read( _ ) ).WillByDefault( Return( std::unexpected( std::errc::resource_unavailable_try_again ) ) );
+
+    for( unsigned i = 0; i < measurement_manager::max_read_failures; ++i ) {
+        EXPECT_FALSE( measurement_.sample() );
+    }
+
+    EXPECT_EQ( measurement_.mode(), Mode::off );
+    ASSERT_TRUE( measurement_.handle( device_mode( device_model::Mode::charging ) ) );
+    ASSERT_TRUE( measurement_.handle( device_mode( device_model::Mode::normal ) ) );
+    EXPECT_EQ( measurement_.mode(), Mode::idle );
+}
+
+TEST_F( MeasurementTest, ATareTriesTheLoadCellAgainAfterFailedReads )
+{
+    go_live();
+    ON_CALL( load_cell_, read( _ ) ).WillByDefault( Return( std::unexpected( std::errc::resource_unavailable_try_again ) ) );
+    for( unsigned i = 0; i < measurement_manager::max_read_failures; ++i ) {
+        EXPECT_FALSE( measurement_.sample() );
+    }
+
+    ASSERT_TRUE( measurement_.handle( command( Opcode::tare ) ) );
+    EXPECT_EQ( measurement_.mode(), Mode::full );
 }
 
 // --- Crimpdeq's commands --------------------------------------------------

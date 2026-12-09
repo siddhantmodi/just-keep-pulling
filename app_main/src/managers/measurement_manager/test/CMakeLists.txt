@@ -19,6 +19,7 @@ target_include_directories(app PRIVATE
     ../../../modules/gesture/inc
     ../../../modules/progressor/inc
     ../../../modules/pull_tracker/inc
+    ../../../modules/sampling/inc
     ../../../modules/tare/inc
     ../../../services/ble_svc/inc
     ../../../services/ble_svc/mocks
@@ -30,6 +31,7 @@ target_sources(app PRIVATE
     ../../../channels/src/channels.cpp
     ../../../modules/progressor/src/progressor.cpp
     ../../../modules/pull_tracker/src/pull_tracker.cpp
+    ../../../modules/sampling/src/sampling.cpp
     ../../../modules/tare/src/tare.cpp
     ../src/measurement.cpp
     src/test_measurement.cpp

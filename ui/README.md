@@ -97,6 +97,8 @@ For right alignment, give the label a fixed width ending at the `*_RIGHT` x and 
   - an app is streaming.
 - **At full rate,** the big value shows a 100 ms moving average, redrawn at 10 Hz, so the last digit doesn't flicker. The peak comes from the full-rate samples, not from the averaged display value.
 - **The first ~250 ms of a pull from idle** is read at the idle rate. That doesn't affect the peak.
+- **Back to idle** after 10 s with no move of more than 0.3 kg, once no pull or peak is showing. A tare counts as a move.
+- **Nothing is sampled** while the live screen isn't up (booting, charging, updating, powering off), apart from tares and app measurements.
 
 ## Screens
 

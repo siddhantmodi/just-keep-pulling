@@ -56,6 +56,8 @@ fw::Result<> Measurement::handle( const Event &event )
         return on_config_command( event.config_command );
     case Event::Type::tare_request:
         return start_tare();
+    case Event::Type::device_mode:
+        return on_device_mode( event.device_mode );
     }
 
     return std::unexpected( std::errc::invalid_argument );
@@ -136,6 +138,17 @@ fw::Result<> Measurement::on_ble( const channels::BleState &state )
     }
 
     return {};
+}
+
+fw::Result<> Measurement::on_device_mode( const channels::DeviceMode &mode )
+{
+    bool const live = mode.mode == device_model::Mode::normal;
+    if( live ) {
+        stalled_ = false;
+    }
+
+    pacer_.on_live( live );
+    return follow_mode();
 }
 
 fw::Result<> Measurement::on_config_command( const channels::ConfigCommand &command )
@@ -288,7 +301,9 @@ fw::Result<> Measurement::start_measurement()
         }
     }
 
+    stalled_ = false;
     measuring_ = true;
+    mode_ = sampling::Mode::full;
     origin_us_.reset();
     last_pull_us_.reset();
     batch_size_ = 0;
@@ -317,7 +332,7 @@ fw::Result<> Measurement::stop_measurement( bool send_pending )
     measuring_ = false;
     publish_state();
 
-    auto stopped = idle_load_cell();
+    auto stopped = follow_mode();
     log_stats();
     if( auto ret = client_.set_streaming( false ); !ret && !no_listener( ret.error() ) ) {
         LOG_WRN( "idle connection parameters not requested: %d", fw::err::to_zephyr( ret.error() ) );
@@ -338,9 +353,14 @@ fw::Result<> Measurement::start_load_cell( hal::SampleRate rate )
     return {};
 }
 
-fw::Result<> Measurement::idle_load_cell()
+fw::Result<> Measurement::follow_mode()
 {
-    if( !rate_ || measuring_ || tare_.searching() ) {
+    mode_ = stalled_ ? sampling::Mode::off : pacer_.mode( measuring_ || tare_.searching(), tracker_.peak() > 0.0F, latest_ );
+    if( mode_ == sampling::Mode::full ) {
+        return rate_ ? fw::Result<>{} : start_load_cell( load_cell_.sample_rate() );
+    }
+
+    if( !rate_ ) {
         return {};
     }
 
@@ -350,36 +370,79 @@ fw::Result<> Measurement::idle_load_cell()
 
 fw::Result<> Measurement::sample()
 {
-    if( !rate_ ) {
+    if( mode_ == sampling::Mode::off ) {
         return std::unexpected( std::errc::operation_not_permitted );
     }
 
-    hal::SampleRate const rate = *rate_;
-    auto sample = load_cell_.read( hal::read_timeout( rate ) );
+    bool const idle = mode_ == sampling::Mode::idle;
+    auto sample = idle ? read_once() : read_next();
     if( !sample ) {
-        LOG_ERR( "load cell read failed: %d", fw::err::to_zephyr( sample.error() ) );
-        if( ++read_failures_ >= max_read_failures ) {
-            LOG_ERR( "load cell not responding, sampling stopped" );
-            cancel_tare();
-            if( auto stopped = stop_measurement( true ); !stopped ) {
-                LOG_ERR( "load cell stop failed: %d", fw::err::to_zephyr( stopped.error() ) );
-            }
-        }
-
+        on_read_failure( sample.error() );
         return std::unexpected( sample.error() );
     }
 
     read_failures_ = 0;
+    latest_ = std::chrono::microseconds{ sample->timestamp_us };
     if( measuring_ ) {
-        stream( *sample, rate );
+        stream( *sample, *rate_ );
     }
 
-    track( *sample );
-    if( auto const result = tare_.on_sample( sample->kg, sample->raw, std::chrono::microseconds{ sample->timestamp_us } ) ) {
+    track( *sample, idle );
+    pacer_.on_reading( sample->kg, latest_ );
+    if( auto const result = tare_.on_sample( sample->kg, sample->raw, latest_ ) ) {
         finish_tare( *result );
+    } else if( auto followed = follow_mode(); !followed ) {
+        LOG_ERR( "load cell not switched: %d", fw::err::to_zephyr( followed.error() ) );
     }
 
     return {};
+}
+
+fw::Result<load_cell_svc::ForceSample> Measurement::read_next()
+{
+    hal::SampleRate const rate = rate_.value_or( load_cell_.sample_rate() );
+    if( !rate_ ) {
+        if( auto started = start_load_cell( rate ); !started ) {
+            return std::unexpected( started.error() );
+        }
+    }
+
+    return load_cell_.read( hal::read_timeout( rate ) );
+}
+
+fw::Result<load_cell_svc::ForceSample> Measurement::read_once()
+{
+    hal::SampleRate const rate = load_cell_.sample_rate();
+    if( auto started = load_cell_.start( rate ); !started ) {
+        return std::unexpected( started.error() );
+    }
+
+    auto sample = load_cell_.read( hal::read_timeout( rate ) );
+    if( auto stopped = load_cell_.stop(); !stopped ) {
+        LOG_ERR( "load cell stop failed: %d", fw::err::to_zephyr( stopped.error() ) );
+    }
+
+    return sample;
+}
+
+void Measurement::on_read_failure( std::errc error )
+{
+    LOG_ERR( "load cell read failed: %d", fw::err::to_zephyr( error ) );
+    if( ++read_failures_ < max_read_failures ) {
+        return;
+    }
+
+    LOG_ERR( "load cell not responding, sampling stopped" );
+    stalled_ = true;
+    cancel_tare();
+    auto stopped = stop_measurement( true );
+    if( stopped ) {
+        stopped = follow_mode();
+    }
+
+    if( !stopped ) {
+        LOG_ERR( "load cell stop failed: %d", fw::err::to_zephyr( stopped.error() ) );
+    }
 }
 
 void Measurement::stream( const load_cell_svc::ForceSample &sample, hal::SampleRate rate )
@@ -407,13 +470,10 @@ fw::Result<> Measurement::start_tare()
         return {};
     }
 
+    stalled_ = false;
     tare_.start();
     publish_tare( channels::TareStatus::running );
-    if( rate_ ) {
-        return {};
-    }
-
-    auto started = start_load_cell( load_cell_.sample_rate() );
+    auto started = follow_mode();
     if( !started ) {
         cancel_tare();
     }
@@ -426,6 +486,7 @@ void Measurement::finish_tare( const tare::Result &result )
     if( result.steady ) {
         load_cell_.set_zero( result.zero );
         tracker_.on_tare();
+        pacer_.on_tare( latest_ );
     } else {
         LOG_INF( "not tared" );
     }
@@ -435,7 +496,7 @@ void Measurement::finish_tare( const tare::Result &result )
         publish_force( 0.0F );
     }
 
-    if( auto stopped = idle_load_cell(); !stopped ) {
+    if( auto stopped = follow_mode(); !stopped ) {
         LOG_ERR( "load cell stop failed: %d", fw::err::to_zephyr( stopped.error() ) );
     }
 }
@@ -483,11 +544,11 @@ void Measurement::send_batch()
     LOG_ERR( "samples not sent: %d", fw::err::to_zephyr( sent.error() ) );
 }
 
-void Measurement::track( const load_cell_svc::ForceSample &sample )
+void Measurement::track( const load_cell_svc::ForceSample &sample, bool idle )
 {
     static_cast<void>( tracker_.on_sample( sample.kg, std::chrono::microseconds{ sample.timestamp_us } ) );
     report_pull( sample );
-    report_force( sample );
+    report_force( sample, idle );
 }
 
 void Measurement::report_pull( const load_cell_svc::ForceSample &sample )
@@ -503,8 +564,13 @@ void Measurement::report_pull( const load_cell_svc::ForceSample &sample )
     }
 }
 
-void Measurement::report_force( const load_cell_svc::ForceSample &sample )
+void Measurement::report_force( const load_cell_svc::ForceSample &sample, bool idle )
 {
+    if( idle ) {
+        publish_force( sample.kg );
+        return;
+    }
+
     constexpr auto interval_us = std::chrono::duration_cast<std::chrono::microseconds>( display_interval ).count();
     display_sum_kg_ += sample.kg;
     ++display_count_;
