@@ -23,6 +23,7 @@ add_subdirectory(src/modules/gesture)
 add_subdirectory(src/modules/number_format)
 add_subdirectory(src/modules/progressor)
 add_subdirectory(src/modules/pull_tracker)
+add_subdirectory(src/modules/sampling)
 add_subdirectory(src/modules/tare)
 add_subdirectory(src/modules/ui_model)
 

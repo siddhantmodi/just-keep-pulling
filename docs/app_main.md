@@ -430,6 +430,12 @@ classDiagram
             on_sample(kg, timestamp) bool, on_tare()
             peak() float, pulling() bool
         }
+        class sampling {
+            <<module, pure>>
+            Pacer(Config)
+            on_live(bool), on_reading(kg, timestamp), on_tare(timestamp)
+            mode(busy, peak_on_show, now) Mode: off, idle, full
+        }
         class device_model {
             <<module, pure>>
             Device(Timing): Mode, gestures to Actions
