@@ -124,7 +124,7 @@ west build -b xiao_nrf54lm20a/nrf54lm20a/cpuapp -d build/app_main-debug just-kee
 # Debug build without the ADC fitted: the ADS1220 emulator stands in; holding the user button pulls 25 kg,
 # and the shell's "emul raw <code>" holds a fixed ADC code ("emul button" goes back)
 west build -b xiao_nrf54lm20a/nrf54lm20a/cpuapp -d build/app_main-emul just-keep-pulling/app_main -- \
-  -DEXTRA_CONF_FILE="debug.conf;emulated_adc.conf" -DEXTRA_DTC_OVERLAY_FILE=emulated_adc.overlay
+  -DEXTRA_CONF_FILE="debug.conf;sim/emulated_adc.conf" -DEXTRA_DTC_OVERLAY_FILE=sim/emulated_adc.overlay
 
 # Battery tests: logs every reading and never sleeps when idle; record with scripts/battery_log.py <port> <csv>
 west build -b xiao_nrf54lm20a/nrf54lm20a/cpuapp -d build/app_main-batlog just-keep-pulling/app_main -- \
@@ -140,7 +140,7 @@ To see the display, run it in an SDL window (128 x 128, shown 4x). It needs an X
 
 ```sh
 west build -b native_sim/native/64 -d build/app_main-display just-keep-pulling/app_main -- \
-  -DEXTRA_CONF_FILE="debug.conf;display_sim.conf" -DEXTRA_DTC_OVERLAY_FILE=display_sim.overlay
+  -DEXTRA_CONF_FILE="debug.conf;sim/display_sim.conf" -DEXTRA_DTC_OVERLAY_FILE=sim/display_sim.overlay
 build/app_main-display/app_main/zephyr/zephyr.exe
 ```
 

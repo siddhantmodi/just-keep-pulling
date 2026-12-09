@@ -17,7 +17,7 @@
 		status-led-blue = &blue_led;
 	};
 
-	/* The Sharp LS013B7DH03's size; display_sim.overlay shows it in a window. */
+	/* The Sharp LS013B7DH03's size; sim/display_sim.overlay shows it in a window. */
 	lcd: lcd {
 		compatible = "zephyr,dummy-dc";
 		width = <128>;
@@ -52,7 +52,7 @@
 	};
 };
 
-/* The board's SDL window and its touch input, which display_sim.overlay turns on. */
+/* The board's SDL window and its touch input, which sim/display_sim.overlay turns on. */
 &sdl_dc {
 	status = "disabled";
 };
