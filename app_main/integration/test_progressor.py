@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import struct
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -62,6 +63,15 @@ EMULATED_BATTERY_MV = 3750
 # 175 SPS, the default rate: 8 samples in 50 ms.
 SAMPLE_PERIOD_US = 1_000_000 // 175
 SAMPLES_PER_BATCH = 8
+
+
+def app_version() -> bytes:
+    """Zephyr's APP_VERSION_STRING from app_main/VERSION: major.minor.patch, then -extra if set."""
+    lines = (Path(__file__).parents[1] / "VERSION").read_text().splitlines()
+    fields = dict(line.replace(" ", "").split("=") for line in lines if "=" in line)
+    version = f"{fields['VERSION_MAJOR']}.{fields['VERSION_MINOR']}.{fields['PATCHLEVEL']}"
+    extra = fields["EXTRAVERSION"]
+    return (f"{version}-{extra}" if extra else version).encode()
 
 
 @dataclass
@@ -156,7 +166,7 @@ async def test_unknown_opcode_is_logged_and_ignored(client, ble_dut):
 
 @pytest.mark.asyncio
 async def test_answers_app_version(client):
-    assert await client.command_response(GET_APP_VERSION) == b"2.0.4"
+    assert await client.command_response(GET_APP_VERSION) == app_version()
 
 
 @pytest.mark.asyncio
@@ -214,7 +224,7 @@ async def test_commands_are_answered_while_measuring(client):
     async with asyncio.timeout(5):
         while (notification := await client.next_notification())[0] != COMMAND_RESPONSE:
             weight_samples(notification)
-    assert notification[2:] == b"2.0.4"
+    assert notification[2:] == app_version()
 
     await client.write(STOP_MEASUREMENT)
     await drain(client)
@@ -332,5 +342,5 @@ async def test_a_link_dropped_at_once_leaves_the_device_usable(device, ble_dut, 
     await characteristic(peer, DATA_POINT_UUID).subscribe(notifications.put_nowait)
     await characteristic(peer, CONTROL_POINT_UUID).write_value(GET_APP_VERSION, with_response=True)
     async with asyncio.timeout(5):
-        assert (await notifications.get())[2:] == b"2.0.4"
+        assert (await notifications.get())[2:] == app_version()
     await connection.disconnect()

@@ -36,11 +36,11 @@ endif # APP_MEASUREMENT_MANAGER
 # Outside "if APP_MEASUREMENT_MANAGER" so the unit test has it too.
 config APP_MEASUREMENT_MANAGER_APP_VERSION
 	string "App version reported to the client"
-	default "2.0.4"
+	default "$(APPVERSION)"
 	help
-	  The answer to the Progressor "get app version" command (0x6B). The
-	  Tindeq app identifies the model from it and the Progressor ID; the
-	  default is Crimpdeq's.
+	  The answer to the Progressor "get app version" command (0x6B): by
+	  default the app's version (app_main/VERSION), as on the display.
+	  Apps show it; Crimpdeq reports a fixed "2.0.4" instead.
 
 # Outside "if APP_MEASUREMENT_MANAGER" so the unit test gets the log level too.
 module = APP_MEASUREMENT_MANAGER

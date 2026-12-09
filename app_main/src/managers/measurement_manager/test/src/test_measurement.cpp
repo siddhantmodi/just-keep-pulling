@@ -558,7 +558,7 @@ TEST_F( MeasurementTest, AnswersTheAppVersion )
 {
     ASSERT_TRUE( measurement_.handle( command( Opcode::get_app_version ) ) );
     ASSERT_EQ( sent_.size(), 1U );
-    EXPECT_EQ( sent_[0], ( std::vector<std::uint8_t>{ 0x00, 5, '2', '.', '0', '.', '4' } ) );
+    EXPECT_EQ( sent_[0], ( std::vector<std::uint8_t>{ 0x00, 5, '1', '.', '2', '.', '3' } ) );
 }
 
 TEST_F( MeasurementTest, AnswersTheProgressorIdLeastSignificantByteFirst )
