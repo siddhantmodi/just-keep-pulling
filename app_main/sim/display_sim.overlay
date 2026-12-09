@@ -5,6 +5,11 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
+	aliases {
+		/* Holding P pulls (APP_EMULATED_LOAD). */
+		sw0 = &pull_key;
+	};
+
 	chosen {
 		zephyr,display = &sdl_dc;
 		/* A click in the window is the button. */
@@ -13,12 +18,36 @@
 		jkp,usb-key = &usb_key;
 	};
 
+	/* The keyboard: U (HID scancode 24) on pin 0, P (19) on pin 1. */
+	sdl_keys: sdl-keys {
+		compatible = "zephyr,gpio-emul";
+		rising-edge;
+		falling-edge;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <2>;
+
+		keys {
+			compatible = "zephyr,gpio-emul-sdl";
+			scancodes = <24 19>;
+		};
+	};
+
 	usb_key: usb-key {
 		compatible = "gpio-keys";
 
 		usb {
-			gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+			gpios = <&sdl_keys 0 GPIO_ACTIVE_HIGH>;
 			zephyr,code = <INPUT_KEY_U>;
+		};
+	};
+
+	pull-key {
+		compatible = "gpio-keys";
+
+		pull_key: pull {
+			gpios = <&sdl_keys 1 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_P>;
 		};
 	};
 };
@@ -36,12 +65,4 @@
 
 &input_sdl_touch {
 	status = "okay";
-};
-
-&gpio0 {
-	/* The U key (HID scancode 24) on pin 0. */
-	keys {
-		compatible = "zephyr,gpio-emul-sdl";
-		scancodes = <24>;
-	};
 };

@@ -77,7 +77,7 @@ app_main/             The dynamometer firmware (XIAO nRF54LM20A; native_sim for 
   src/services/       One subsystem or peripheral each (identity_svc, load_cell_svc, ble_svc and its GATT services, pmic_svc, led_svc)
   src/modules/        Pure logic, no Zephyr (calibration, progressor)
   src/debug_shell/    "jkp" shell commands, debug builds only
-  src/emulated_load/  Emulated pulls on the user button, emulated-ADC builds only
+  src/emulated_load/  Emulated pulls on the user button, emulated-ADC and display_sim builds only
     <component>/      Each component:
       inc/            Public API
       src/            Implementation
@@ -144,7 +144,7 @@ west build -b native_sim/native/64 -d build/app_main-display just-keep-pulling/a
 build/app_main-display/app_main/zephyr/zephyr.exe
 ```
 
-A click in the window is the button, and U plugs USB in or out. Powering off closes the window, as the device switches off.
+A click in the window is the button, U plugs USB in or out, and holding P pulls: up to 35 kg over 3 s, and back down as you let go. Powering off closes the window, as the device switches off.
 
 ## Testing and checks
 

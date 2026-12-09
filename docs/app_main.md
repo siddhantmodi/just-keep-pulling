@@ -179,8 +179,8 @@ classDiagram
     }
 
     class emulated_load {
-        <<emulated_adc builds only>>
-        user button held: pull to 25 kg
+        <<emulated_adc or display_sim builds>>
+        sw0 held: ramp up to the peak, released: back down
         emul raw code, emul button
     }
 

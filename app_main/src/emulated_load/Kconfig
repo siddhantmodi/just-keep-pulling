@@ -5,11 +5,17 @@ config APP_EMULATED_LOAD
 	depends on JKP_ADS1220_EMUL && $(dt_alias_enabled,sw0)
 	help
 	  With the ADS1220 emulator in place of the ADC (sim/emulated_adc.conf),
-	  holding the user button pulls APP_EMULATED_LOAD_PEAK_KG. In debug
+	  holding the user button (sw0) ramps the pull up to
+	  APP_EMULATED_LOAD_PEAK_KG, and letting go ramps it back down. In debug
 	  builds, "emul raw <code>" holds a fixed ADC code instead (e.g. for
 	  calibration with known values) and "emul button" goes back.
 
 config APP_EMULATED_LOAD_PEAK_KG
 	int "Emulated pull (kg)"
 	default 25
+	depends on APP_EMULATED_LOAD
+
+config APP_EMULATED_LOAD_RAMP_MS
+	int "Ramp between no pull and the peak (ms)"
+	default 300
 	depends on APP_EMULATED_LOAD
