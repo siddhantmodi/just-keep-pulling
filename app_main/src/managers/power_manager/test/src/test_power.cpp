@@ -160,6 +160,16 @@ TEST_F( PowerTest, KeepsTheLastLevelWhenTheGaugeFails )
     EXPECT_EQ( published->percent, 72 );
 }
 
+TEST_F( PowerTest, SavesTheGaugeBeforeARestart )
+{
+    ON_CALL( fuel_, state_size() ).WillByDefault( Return( 4 ) );
+    EXPECT_CALL( pmic_, read_battery() ).WillOnce( Return( healthy ) );
+    ASSERT_TRUE( check() ); // started, so there is a state to save
+
+    EXPECT_CALL( fuel_, save_state( _ ) ).WillOnce( Return( fw::Result<>{} ) );
+    EXPECT_TRUE( power_.on_restart() );
+}
+
 TEST_F( PowerTest, AFailedReadIsRetriedAtTheNextInterval )
 {
     EXPECT_CALL( pmic_, read_battery() ).WillOnce( Return( std::unexpected( std::errc::io_error ) ) );

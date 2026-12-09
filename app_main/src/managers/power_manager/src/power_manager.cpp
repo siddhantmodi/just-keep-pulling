@@ -16,6 +16,7 @@
 #include "ble_svc.hpp"
 #include "channels.hpp"
 #include "event.hpp"
+#include "firmware_update.hpp"
 #include "gauge.hpp"
 #include "indicator.hpp"
 #include "led_svc.hpp"
@@ -152,7 +153,7 @@ void on_message( const zbus_channel *chan )
     } else if( channels::button.is( chan ) ) {
         post( Event::of( Event::Type::button ) );
     } else if( channels::update.is( chan ) ) {
-        post( Event::of( Event::Type::update ) );
+        post( Event::change( Event::Type::update, channels::update.const_msg().status == firmware_update::Status::restarting ) );
     } else if( channels::device_action.is( chan ) && channels::device_action.const_msg().action == device_model::Action::power_off ) {
         post( Event::of( Event::Type::power_off ) );
     }
@@ -234,6 +235,10 @@ fw::Result<> handle( const Event &event )
         return {};
     case Event::Type::update:
         activity().on_update();
+        if( event.active ) {
+            return power().on_restart();
+        }
+
         return {};
     case Event::Type::power_off:
         if( pmic_started ) {

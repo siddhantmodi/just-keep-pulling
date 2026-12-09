@@ -32,7 +32,7 @@ struct Event {
         pull,              // someone pulled on the load cell while measuring
         battery,           // a battery reading was published (reading)
         button,            // a button gesture
-        update,            // a firmware upload's progress
+        update,            // a firmware upload's progress (active: restarting)
         power_off,         // the device asks to power off
     };
 

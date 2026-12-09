@@ -60,6 +60,12 @@ public:
      */
     [[nodiscard]] fw::Result<> check( std::chrono::milliseconds now );
 
+    /** @brief Save the fuel gauge's state: the device restarts next. */
+    [[nodiscard]] fw::Result<> on_restart()
+    {
+        return gauge_.save();
+    }
+
     /** @brief When to check the battery next: the interval, or sooner to confirm a low reading. */
     [[nodiscard]] std::chrono::milliseconds next_check() const noexcept
     {

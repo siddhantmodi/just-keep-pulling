@@ -53,6 +53,7 @@ classDiagram
         class Power {
             <<manager thread: battery>>
             +check(now) Result
+            +on_restart() Result
             +next_check() milliseconds
             is_low(BatteryStatus) bool
         }
@@ -604,7 +605,7 @@ classDiagram
     Power --> IClient : low-power warning
     Power ..> battery : publishes
     Power --> Shutdown : starts, battery_low
-    Power --> Gauge : gauge_
+    Power --> Gauge : gauge_, save before a restart
     Shutdown --> Gauge : save before ship mode
     Gauge --> IFuelGauge : gauge_
     IFuelGauge <|.. NrfFuelGauge
@@ -708,7 +709,7 @@ The measurement manager's thread takes `Event`s off its queue (fed by a zbus lis
 
 It runs every tare: the client's tare command, and the device's `tare` action (a single press, the boot tare, and unplugging USB if no tare has set the zero yet). A tare samples at the configured rate if nothing else is sampling, and feeds every sample to a `tare::Search` until the reading holds within 20 g (`tare_steady_kg`, to tune on hardware) for 200 ms, then zeroes the load cell at the mean code (`ILoadCell::set_zero`). Readings keep flowing against the old zero meanwhile. With no steady reading within 2 s, the zero and the peak are unchanged. It publishes `channels::tare_state`: `running`, then `tared` or `failed`; a tare during a tare is ignored, a calibration point cancels one (`failed`), and a client disconnecting doesn't. The client isn't told: it sees the readings drop to zero.
 
-The power manager's thread reads the battery every 5 s (its timer posts an `Event`), and 0.1 s after the PMIC says USB came or went (its interrupt line, through Zephyr's MFD driver: one reading for a bouncing connector), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes and before ship mode, and resumed at boot, so a reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and `Shutdown` powers off (below), saying `battery_low`. It is the only caller of `IPmic`.
+The power manager's thread reads the battery every 5 s (its timer posts an `Event`), and 0.1 s after the PMIC says USB came or went (its interrupt line, through Zephyr's MFD driver: one reading for a bouncing connector), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes, before ship mode and when a firmware update restarts the device (`channels::update` says `restarting`), and resumed at boot, so any other reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and `Shutdown` powers off (below), saying `battery_low`. It is the only caller of `IPmic`.
 
 The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls, button gestures and a firmware upload's progress reset it. The measurement manager publishes a pull (`channels::pull`) while its `pull_tracker` sees one (from above 2 kg until below 1 kg for 300 ms), at most every 10 s, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. 10 s before 5 minutes idle (10 with a client connected), `channels::power_state` says `auto_off_warning`, and activity in those 10 s cancels it (`on`). At the timeout, or on the device manager's `power_off` (a long press, 3 s), `Shutdown` powers off, saying `powering_off`. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
 

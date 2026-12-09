@@ -4,8 +4,8 @@
  *
  * The first reading resumes from the saved state, or starts the gauge from
  * that reading. The state is saved every gauge_save_interval of readings and
- * by save(), before power goes (ship mode), so a reset or the
- * power switch loses at most that much.
+ * by save(), before ship mode or an update's restart, so any other reset or
+ * the power switch loses at most that much.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
