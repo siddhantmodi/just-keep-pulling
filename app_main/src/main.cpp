@@ -8,7 +8,6 @@
 #include "ble_svc.hpp"
 #include "device_manager.hpp"
 #include "identity_svc.hpp"
-#include "led_svc.hpp"
 #include "load_cell_svc.hpp"
 #include "measurement_manager.hpp"
 #include "pmic_svc.hpp"
@@ -102,11 +101,6 @@ int main()
         LOG_ERR( "load cell init failed: %d", fw::err::to_zephyr( load_cell_ready.error() ) );
     } else {
         LOG_INF( "calibration: %ld ug per code", std::lround( load_cell_svc::load_cell().calibration_factor() * 1e6F ) );
-    }
-
-    // Without the LED the device still works; it just doesn't show its state.
-    if( auto ret = led_svc::led().init(); !ret ) {
-        LOG_ERR( "LED init failed: %d", fw::err::to_zephyr( ret.error() ) );
     }
 
     // Without the PMIC the device still measures; only battery reports and power-off are lost.

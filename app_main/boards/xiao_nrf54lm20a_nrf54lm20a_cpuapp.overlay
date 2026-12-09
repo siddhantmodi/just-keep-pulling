@@ -13,31 +13,19 @@
 		load-cell-adc = &load_cell_adc;
 		pmic-charger = &pmic_charger;
 		pmic-regulators = &pmic_regulators;
-		status-led-red = &pwm_led0;
-		status-led-blue = &pwm_led1;
-		status-led-green = &pwm_led2;
 	};
 
-	/* Same pins as the PWM LEDs. */
+	/* The RGB LED is unused. */
 	leds {
+		status = "disabled";
+	};
+
+	pwmleds {
 		status = "disabled";
 	};
 };
 
 &pinctrl {
-	/* LED off from boot. */
-	pwm20_default {
-		group1 {
-			nordic,invert;
-		};
-	};
-
-	pwm20_sleep {
-		group1 {
-			nordic,invert;
-		};
-	};
-
 	/* Rev2 swaps MOSI and MISO from Seeed's. */
 	spi23_default {
 		group1 {
@@ -70,19 +58,6 @@
 			low-power-enable;
 		};
 	};
-};
-
-/* Active-low RGB LED; a 1 ms period doesn't flicker when dim. */
-&pwm_led0 {
-	pwms = <&pwm20 0 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
-};
-
-&pwm_led1 {
-	pwms = <&pwm20 1 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
-};
-
-&pwm_led2 {
-	pwms = <&pwm20 2 PWM_MSEC(1) PWM_POLARITY_INVERTED>;
 };
 
 /* Pins from Seeed's current board files; the NCS copy is out of date. */

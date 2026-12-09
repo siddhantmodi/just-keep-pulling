@@ -2,7 +2,7 @@
 
 How `app_main`'s interfaces, classes, modules and drivers fit together, and what each offers. Keep this diagram in step with the code: a change to an interface or a new component updates it in the same commit.
 
-Conventions: `<<interface>>` classes are the seams that tests mock; a solid arrow is a reference held by an object, a dashed arrow is a call or use. Methods return `fw::Result` (`Result~T~` here) unless shown otherwise. Mocks (`hal::mocks::MockLoadCellAdc`, `MockBatteryCharger`, `MockFuelGauge`, `MockPowerOff`, `load_cell_svc::MockLoadCell`, `ble_svc::MockClient`, `pmic_svc::MockPmic`, `led_svc::MockLed`) implement each interface for unit tests and are left out to keep the diagram readable.
+Conventions: `<<interface>>` classes are the seams that tests mock; a solid arrow is a reference held by an object, a dashed arrow is a call or use. Methods return `fw::Result` (`Result~T~` here) unless shown otherwise. Mocks (`hal::mocks::MockLoadCellAdc`, `MockBatteryCharger`, `MockFuelGauge`, `MockPowerOff`, `load_cell_svc::MockLoadCell`, `ble_svc::MockClient`, `pmic_svc::MockPmic`) implement each interface for unit tests and are left out to keep the diagram readable.
 
 ```mermaid
 classDiagram
@@ -67,13 +67,6 @@ classDiagram
         class CurveGauge {
             <<native_sim>>
             voltage curve, no state
-        }
-        class Indicator {
-            <<manager thread: status LED>>
-            +start() Result
-            +on_client_connection(bool) Result
-            +on_battery(percent) Result
-            picks the Look, at 50 %
         }
         class Activity {
             <<manager thread: inactivity>>
@@ -300,29 +293,6 @@ classDiagram
             +watch_external_power(on_change) Result
         }
         class Pmic
-    }
-
-    namespace led_svc {
-        class ILed {
-            <<interface>>
-            +init() Result
-            +show(Look) Result
-            +play_intro(percent) Result
-            +look() Look
-        }
-        class Led {
-            three Zephyr LEDs (pwm-leds on the XIAO)
-            frames on a work item every 20 ms
-        }
-        class Look {
-            +Color color
-            +Effect effect: solid, breathe, blink
-            +uint8 percent
-        }
-        class effects {
-            <<pure functions>>
-            frame(Look, t), intro_frame(t), hue, blend
-        }
     }
 
     namespace channels {
@@ -573,9 +543,6 @@ classDiagram
     IPmic <|.. Pmic
     IBatteryCharger <|.. Npm13xxCharger
     IPowerOff <|.. RegulatorShipMode
-    ILed <|.. Led
-    ILed ..> Look
-    Led ..> effects
 
     main ..> IIdentity : identity()
     main ..> ILoadCell : load_cell()
@@ -584,7 +551,6 @@ classDiagram
     main ..> Measurement : measurement_manager start()
     main ..> IPmic : pmic() init
     main ..> Power : power_manager start()
-    main ..> ILed : led() init
     main ..> ui_manager_thread : start(after_update_boot)
     debug_shell ..> IIdentity
     debug_shell ..> ILoadCell : rate only
@@ -617,8 +583,6 @@ classDiagram
     Gauge --> IFuelGauge : gauge_
     IFuelGauge <|.. NrfFuelGauge
     IFuelGauge <|.. CurveGauge
-    Indicator --> ILed : led_
-    battery ..> Indicator : listener, queue
     battery ..> Activity : USB, listener, queue
     Activity --> Shutdown : starts, powering_off
     Activity ..> power_state : publishes the warning
@@ -720,15 +684,13 @@ It runs every tare: the client's tare command, and the device's `tare` action (a
 
 With a UI, it also samples for the live screen, as a `sampling::Pacer` decides (UI spec: Sample rates). In the normal mode, with nothing going on, it takes an idle reading every 200 ms: the load cell starts (closing the bridge's low-side switch; the driver drops the first conversion while the input settles), one conversion is read, and it stops (POWERDOWN, opening the switch), so the bridge only draws current for about two conversions per reading. Each idle reading goes to the display as it is. A reading more than 0.3 kg from the one at the last change, or a tare, switches to full rate (the configured rate, continuously), and it drops back to idle after 10 s without such a change, once no pull or peak is on show. Measurements and tares run at full rate in any mode, as before; any mode but normal (booting, charging, updating, powering off) stops the idle readings. The pacer's clock is the samples' timestamps, but the thread paces idle readings in kernel time: on the nRF54L, the ADC's timestamps (the GRTC's raw counter) may not count from the kernel's zero. Five failed reads in a row stop all sampling until something asks again: a tare, a measurement, or the live screen coming back.
 
-The power manager's thread reads the battery every 5 s (its timer posts an `Event`), and 0.1 s after the PMIC says USB came or went (its interrupt line, through Zephyr's MFD driver: one reading for a bouncing connector), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service and the LED use the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes, before ship mode and when a firmware update restarts the device (`channels::update` says `restarting`), and resumed at boot, so any other reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and `Shutdown` powers off (below), saying `battery_low`. It is the only caller of `IPmic`.
+The power manager's thread reads the battery every 5 s (its timer posts an `Event`), and 0.1 s after the PMIC says USB came or went (its interrupt line, through Zephyr's MFD driver: one reading for a bouncing connector), feeds the reading to the fuel gauge (`Gauge`), and publishes both on `channels::battery`: the measurement manager answers 0x6F with the voltage, and the Battery service uses the state of charge. On the XIAO the gauge is Nordic's nRF Fuel Gauge with the model of the LiPol LP602760 (a 1000 mAh cell like the one fitted), given the nPM1300's voltage, current (200 mA discharge limit, for 0.22 mA steps), charger state and die temperature (no battery thermistor); on native_sim, `CurveGauge` maps the voltage to a typical LiPo curve. The gauge's state is saved to settings every 10 minutes, before ship mode and when a firmware update restarts the device (`channels::update` says `restarting`), and resumed at boot, so any other reset or the power switch costs at most 10 minutes of tracking. A reading at or below 3.3 V with no charging or USB power is confirmed 1 s later; then the client gets the 0x04 low-power warning and `Shutdown` powers off (below), saying `battery_low`. It is the only caller of `IPmic`.
 
 The same thread tracks inactivity (`Activity`), if the PMIC started: a 10 s timer counts idle time, and commands (except battery and sample-rate polls), configuration requests, connections, a measurement starting or stopping, pulls, button gestures and a firmware upload's progress reset it. The measurement manager publishes a pull (`channels::pull`) while its `pull_tracker` sees one (from above 2 kg until below 1 kg for 300 ms), at most every 10 s, with the app or, from the live screen's readings, without it, so a measurement nobody pulls on (e.g. the app left open) idles like any connection. 10 s before 5 minutes idle (10 with a client connected), `channels::power_state` says `auto_off_warning`, and activity in those 10 s cancels it (`on`). At the timeout, or on the device manager's `power_off` (a long press, 3 s), `Shutdown` powers off, saying `powering_off`. Neither happens on USB power (the battery readings' `external_power`): the device is charging, and unplugging restarts the count. On the XIAO, device runtime PM keeps the unused on-board NOR flash in deep power-down.
 
 The device manager's thread runs `device_model::Device`: the device's mode and what the button's gestures do, with or without a display. A zbus listener copies button gestures, USB from the battery readings, whether a calibration point is being measured, how a tare goes, the power manager's state and firmware uploads into its queue, and a timer fires at the model's deadline. It publishes the mode on `channels::device_mode` when it changes, and each action on `channels::device_action`: the measurement manager runs `tare`, the UI takes `toggle_unit` and the hold, and the power manager acts on `power_off`. It boots for 1.2 s while the load cell settles, then asks for the boot tare, or charges if USB is connected; `start()` reads the battery channel the power manager has just filled, so it knows. Unplugging keeps the zero, and tares only if no tare has set it since boot (it booted on USB, or the tare failed). Gestures do nothing while booting, charging, updating, calibrating, during the auto-off warning (so the press that cancels it doesn't tare) or powering off, and double and long presses wait for a running tare.
 
 `Shutdown` powers off: it says why on `channels::power_state`, waits for the display's last screens (`power_off_grace`, 0.6 s, or `battery_low_grace`, 3.1 s), disconnects the client, and on the disconnection (or 2 s without one) saves the gauge and puts the PMIC in ship mode; the button (SHPHLD) or USB power starts the device again from reset. The PMIC holds off ship mode while on USB, so USB coming first stops it, and it says `on`: at the reading USB brings, and, in case that comes late, by reading the PMIC itself before disconnecting and before ship mode. If ship mode fails, or the device is still running 1 s later, it says `power_off_failed`. Either way the device manager goes back to normal (or charging), and inactivity counts from zero again. Its own one-shot timer runs each step's wait.
-
-It also picks what the status LED shows (`Indicator`): at start, `led_svc`'s intro (a rainbow over 2.5 s, fading into the next state over 0.5 s, on every boot and so every wake); then blue breathing (3 s per breath) without a client, green with one, red blinking (250 ms on, 750 ms off) at or below 10 %, all at 50 % brightness. `led_svc` animates the chosen `Look` on its own work item; showing off takes effect before `show()` returns.
 
 The UI manager's thread hands events to `Ui`, all that are queued before it draws, and runs LVGL's timers, sleeping until the next event, timer or the `Ui`'s deadline; it is the only thread that calls LVGL. A zbus listener copies the device's mode and actions, the connection, the battery, whether a calibration point is being measured, the tare's progress, the display's readings, the power manager's state and firmware uploads into its queue. `Ui` feeds them to `ui_model::Flow` and draws the screen it asks for: the intro while the device boots, with the firmware version under the name in a 12 px font, then the live screen, or the charging screen on USB. On the first boot after an update, "update complete / firmware v…" follows the intro for 2 s: `main` tells `start()`, from MCUboot's swap type (swapped in and not yet confirmed: an over-the-air update, never a `west flash`). During an update, the updating screen shows the upload's percent on the same bar as the hold screen; a finished upload says "restarting / one moment", and a failed one "update failed / still old firmware" for 3 s before the mode's screen. The status bar shows `ui_model::status()`, an LVGL timer blinking its icons at 1 Hz when they should. The band slides in and out (200 ms) and runs its bar as the `Band` says, for tares, calibration points and the auto-off warning, which `on` slides out. Holding the button shows the power-off hold screen, its bar (an `lv_bar`) filling over the 2 s to the long press's end; releasing goes back. `powering_off` shows gg for 0.5 s, then white, and `battery_low` "charge me" for 3 s, then white, both within the power manager's grace before ship mode. If the power-off stops (USB), the mode's screen comes back; if it fails, "power off failed / hold 10 s to reset" shows for 3 s first. The measurement manager publishes the display's reading on `channels::force` while it samples: each idle reading as it is, at full rate the mean of about 100 ms of samples, and the `pull_tracker`'s peak, which comes from every sample, and 0 for both after a tare. A peak that falls has reset, and counts down over 500 ms; after a tare, the band hides the countdown. `toggle_unit` switches kg ↔ lb on the live screen: the unit splash pushes in from the right (200 ms), holds 0.6 s, and the live screen pushes back in the new unit; a second toggle meanwhile switches back and holds again. `Flow` owns the unit and `Ui` saves it (settings key `ui/unit`), so it survives a power cycle. LVGL deletes each replaced screen itself, once a push has finished or been cut short.
 
@@ -743,11 +705,10 @@ Each component's production file binds the concrete types (see `docs/architectur
 | `identity_svc::identity()` | `Identity` | settings key `identity/id` |
 | `device_manager::start()` | `device_model::Device` in `device_manager.cpp`, built on first use | the battery channel as `power_manager::start()` left it; the settling time from Kconfig; thread priority 6 |
 | `measurement_manager::start()` | `Measurement` in `measurement_manager.cpp`, built on first use | `load_cell()`, `client()`, and the device ID as at boot; thread priority 2. Started only if the load cell did |
-| `power_manager::start( pmic_ready )` | `Power`, `Activity` and `Indicator` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks and power-off only if the PMIC started; otherwise a long press says `power_off_failed`), `led()`, `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |
+| `power_manager::start( pmic_ready )` | `Power` and `Activity` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks and power-off only if the PMIC started; otherwise a long press says `power_off_failed`), `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |
 | `ui_manager::start( after_update_boot )` | the thread in `ui_manager.cpp`, and `Ui` built on first use in it, with `APP_VERSION_STRING`; the fonts, icons and layout from `ui/lvgl` (`CONFIG_JKP_UI_ASSETS`) | settings key `ui/unit`; the devicetree `zephyr,display` chosen node through Zephyr's LVGL module: on the XIAO, the Sharp LS013B7DH03 (`sharp,ls0xx`) on SPIM22 (SCLK P1.03, SI P1.07, SCS P1.08, DISP P1.30, EXTCOMIN P1.29 at 60 Hz); on native_sim a dummy display (`zephyr,dummy-dc`), or an SDL window with `display_sim.conf` and `display_sim.overlay`; set to 1 bit per pixel (`PIXEL_FORMAT_MONO01`) before `lvgl_init()` (`CONFIG_LV_Z_AUTO_INIT=n`); thread priority 8 |
 | none: `button_svc` registers itself (`INPUT_CALLBACK_DEFINE`) | a `gesture::Recognizer` in `button_svc.cpp`, on the system work queue | the devicetree `jkp,button` chosen input device: `gpio-keys` on an emulated GPIO on native_sim, or the SDL window's touch input with `sim/display_sim.overlay` (a click is a press); on the XIAO, the nPM1300's SHPHLD (`jkp,npm13xx-shphld`), its events interrupting on P1.26 (the PMIC's GPIO1); timings from Kconfig (`CONFIG_APP_BUTTON_*_MS`) |
 | none: `update_svc` registers itself (`SYS_INIT`, `BT_CONN_CB_DEFINE`) | a `firmware_update::Tracker` in `update_svc.cpp` | MCUmgr's image management (`CONFIG_NCS_SAMPLE_MCUMGR_BT_OTA_DFU`) and MCUboot, the XIAO only (`CONFIG_APP_UPDATE_SVC`) |
-| `led_svc::led()` | `Led` on three Zephyr LEDs (`led_dt_spec`) | devicetree aliases `status-led-red`, `-green`, `-blue`: the XIAO's RGB LED on PWM20 (pwm-leds, active low, 1 ms period; red P1.22, green P1.24, blue P1.23), or emulated GPIOs (gpio-leds) on native_sim |
 | `pmic_svc::pmic()` | `Pmic` on `hal::zephyr::Npm13xxCharger` and `RegulatorShipMode` | devicetree aliases `pmic-charger` and `pmic-regulators`: the XIAO's nPM1300 (bit-banged I2C on P1.18/P1.17), or the emulated chip on native_sim |
 | `ble_svc::client()` | `Client` in `ble_svc.cpp`; the GATT services in `tindeq_service.cpp`, `jkp_service.cpp` and `battery_service.cpp` | Bluetooth: advertising as `Progressor_NNNN` (NNNN from the device ID), the Tindeq Progressor, JustKeepPulling (reads `identity()` and `load_cell()`'s sample rate), Device Information and Battery services |
 | `load_cell_svc::load_cell()` | `LoadCell` on `hal::zephyr::Ads1220` | devicetree alias `load-cell-adc`: the ADS1220 on the XIAO's SPI as Rev2 wires it (MOSI P1.05 and MISO P1.06, swapped from Seeed's; `/CS` P1.09, `/DRDY` P1.00), or the emulated chip on native_sim |

@@ -18,8 +18,6 @@
 #include "event.hpp"
 #include "firmware_update.hpp"
 #include "gauge.hpp"
-#include "indicator.hpp"
-#include "led_svc.hpp"
 #include "pmic_svc.hpp"
 #include "power.hpp"
 #include "shutdown.hpp"
@@ -74,12 +72,6 @@ power_manager::Shutdown &shutdown()
 power_manager::Power &power()
 {
     static power_manager::Power instance{ pmic_svc::pmic(), ble_svc::client(), gauge, shutdown() };
-    return instance;
-}
-
-power_manager::Indicator &indicator()
-{
-    static power_manager::Indicator instance{ led_svc::led() };
     return instance;
 }
 
@@ -148,8 +140,7 @@ void on_message( const zbus_channel *chan )
     } else if( channels::pull.is( chan ) ) {
         post( Event::of( Event::Type::pull ) );
     } else if( channels::battery.is( chan ) ) {
-        auto const &battery = channels::battery.const_msg();
-        post( Event::battery_reading( { .percent = battery.percent, .external_power = battery.status.external_power } ) );
+        post( Event::change( Event::Type::battery, channels::battery.const_msg().status.external_power ) );
     } else if( channels::button.is( chan ) ) {
         post( Event::of( Event::Type::button ) );
     } else if( channels::update.is( chan ) ) {
@@ -219,7 +210,7 @@ fw::Result<> handle( const Event &event )
     case Event::Type::ble:
         activity().on_client_connection( event.active );
         shutdown().on_client_connection( event.active );
-        return indicator().on_client_connection( event.active );
+        return {};
     case Event::Type::measurement_state:
         activity().on_measurement();
         return {};
@@ -227,9 +218,9 @@ fw::Result<> handle( const Event &event )
         activity().on_pull();
         return {};
     case Event::Type::battery:
-        activity().on_external_power( event.reading.external_power );
-        shutdown().on_external_power( event.reading.external_power );
-        return indicator().on_battery( event.reading.percent );
+        activity().on_external_power( event.active );
+        shutdown().on_external_power( event.active );
+        return {};
     case Event::Type::button:
         activity().on_button();
         return {};
@@ -279,7 +270,7 @@ void run( void * /*p1*/, void * /*p2*/, void * /*p3*/ )
 
 } // namespace
 
-// Created suspended; start() runs it once main() has initialized the PMIC and the LED.
+// Created suspended; start() runs it once main() has initialized the PMIC.
 // NOLINTNEXTLINE(modernize-avoid-c-arrays): the Zephyr macro declares the thread's stack.
 K_THREAD_DEFINE( power_manager_thread, CONFIG_APP_POWER_MANAGER_STACK_SIZE, run, nullptr, nullptr, nullptr, CONFIG_APP_POWER_MANAGER_PRIORITY, 0,
                  SYS_FOREVER_MS );
@@ -292,10 +283,6 @@ fw::Result<> start( bool pmic_ready )
     // Built here, before the thread runs. The first battery check also runs
     // here, so the battery channel holds a reading before anyone asks.
     static_cast<void>( activity() );
-    if( auto ret = indicator().start(); !ret ) {
-        LOG_WRN( "status LED not set: %d", fw::err::to_zephyr( ret.error() ) );
-    }
-
     fw::Result<> first{};
     pmic_started = pmic_ready;
     if( pmic_ready ) {

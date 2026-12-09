@@ -2,13 +2,13 @@
 
 config APP_POWER_MANAGER
 	bool "Power manager"
-	depends on ZBUS && APP_PMIC_SVC && APP_BLE_SVC && APP_LED_SVC
+	depends on ZBUS && APP_PMIC_SVC && APP_BLE_SVC
 	help
 	  Thread that reads the battery periodically, publishes it
 	  (channels::battery), and on a low battery warns the client and puts
 	  the PMIC in ship mode. It also tracks inactivity, and after a timeout
 	  puts the PMIC in ship mode too, publishing what it's about to do
-	  (channels::power_state); and it drives the status LED.
+	  (channels::power_state).
 
 if APP_POWER_MANAGER
 

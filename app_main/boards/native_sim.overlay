@@ -12,9 +12,6 @@
 		load-cell-adc = &load_cell_adc;
 		pmic-charger = &pmic_charger;
 		pmic-regulators = &pmic_regulators;
-		status-led-red = &red_led;
-		status-led-green = &green_led;
-		status-led-blue = &blue_led;
 	};
 
 	/* The Sharp LS013B7DH03's size; sim/display_sim.overlay shows it in a window. */
@@ -22,23 +19,6 @@
 		compatible = "zephyr,dummy-dc";
 		width = <128>;
 		height = <128>;
-	};
-
-	/* The status LED on emulated GPIOs. */
-	leds {
-		compatible = "gpio-leds";
-
-		red_led: red_led {
-			gpios = <&gpio0 12 GPIO_ACTIVE_LOW>;
-		};
-
-		green_led: green_led {
-			gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
-		};
-
-		blue_led: blue_led {
-			gpios = <&gpio0 14 GPIO_ACTIVE_LOW>;
-		};
 	};
 
 	/* The button on an emulated GPIO, which reads 0 (released) until set. */

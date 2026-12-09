@@ -18,9 +18,6 @@
  * still on after ship mode, it publishes power_off_failed. Idle and the long
  * press do nothing on USB power.
  *
- * And it drives the status LED, as Crimpdeq: blue without a client, green
- * with one, red blinking on a low battery.
- *
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -33,12 +30,12 @@ namespace power_manager
 
 /**
  * @brief Read and publish the battery, then start the manager thread. Call
- *        once the PMIC and the LED are initialized, and before Bluetooth, so
+ *        once the PMIC is initialized, and before Bluetooth, so
  *        the first battery request is answered with a reading.
  *
  * @param pmic_ready Whether the PMIC started. Without it the PMIC is never
  *        used: no battery readings and no power-off, for a low battery or
- *        when idle, while the LED works as usual.
+ *        when idle.
  */
 [[nodiscard]] fw::Result<> start( bool pmic_ready );
 

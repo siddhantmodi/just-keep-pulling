@@ -137,11 +137,10 @@ Tests construct a fresh instance per test with mocks: no singleton reset, no lin
 | `pmic_svc` | `pmic-charger` and `pmic-regulators` (the nPM1300) |
 | `ble_svc` | `identity_svc::identity()`, `load_cell_svc::load_cell()` (the thread-safe sample rate only, for the JustKeepPulling service), channels `progressor_command`, `config_command` and `ble` (out), `battery` and `calibration_state` (in) |
 | `measurement_manager` | `load_cell_svc::load_cell()`, `ble_svc::client()`, `identity_svc::identity()`, channels `progressor_command`, `config_command`, `ble`, `device_action` and `device_mode` (in), `measurement_state`, `calibration_state`, `tare_state`, `pull` and `force` (out), `battery` (read) |
-| `led_svc` | `status-led-red`, `status-led-green`, `status-led-blue` (PWM on the XIAO, GPIO on native_sim) |
 | `button_svc` | the `jkp,button` chosen input device, channel `button` (out) |
 | `update_svc` | MCUmgr's image callbacks, Bluetooth disconnections, MCUboot (`boot_request_upgrade`), channel `update` (out) |
 | `device_manager` | channels `button`, `battery`, `calibration_state`, `tare_state`, `power_state` and `update` (in), `device_mode` and `device_action` (out) |
-| `power_manager` | `pmic_svc::pmic()`, `led_svc::led()`, `ble_svc::client()`, settings key `power/gauge`, channels `battery` (out, and in for the LED) and `power_state` (out), channels `progressor_command`, `config_command`, `ble`, `measurement_state`, `pull`, `button`, `device_action` and `update` (in) |
+| `power_manager` | `pmic_svc::pmic()`, `ble_svc::client()`, settings key `power/gauge`, channels `battery` (out, and in for USB) and `power_state` (out), channels `progressor_command`, `config_command`, `ble`, `measurement_state`, `pull`, `button`, `device_action` and `update` (in) |
 | `ui_manager` | LVGL, the `zephyr,display` chosen node, the UI assets in `ui/lvgl`, settings key `ui/unit`, channels `device_mode`, `device_action`, `ble`, `battery`, `calibration_state`, `tare_state`, `force`, `power_state` and `update` (in) |
 | `debug_shell` | `identity_svc::identity()`, `load_cell_svc::load_cell()` (the thread-safe sample rate only), channel `battery` (read), channels `progressor_command` and `config_command` (out) |
 | `emulated_load` | `load-cell-adc` (the ADS1220 emulator), `sw0` (the user button) |
@@ -150,7 +149,7 @@ Tests construct a fresh instance per test with mocks: no singleton reset, no lin
 
 A missing feature in an upstream driver is added to that driver, written to be submitted upstream, rather than worked around with a driver of our own. Until it is merged and in the NCS version we use, the change is carried as a patch: `zephyr/patches/` holds the files and `zephyr/patches.yml` lists them (Zephyr's `west patch` format), and `west_setup.sh` reverts and re-applies them around every `west update`. Each patch includes what upstream would ask for: an emulator and a test where the subsystem has them, and a commit message ready for the PR (add a `Signed-off-by` when submitting). Drivers for chips Zephyr has no driver for live in `drivers/`. A fix already upstream but not yet in our NCS version is carried the same way, as a backport (`upstreamable: false`).
 
-Carried now: a backport of Zephyr's fix to the XIAO nRF54LM20A's OpenOCD flashing, which left the image's last RRAM line unprogrammed; and a backport of Zephyr's fix to nRF54L PWM idle levels, without which the active-low status LED flashed when every channel went to 0 %.
+Carried now: a backport of Zephyr's fix to the XIAO nRF54LM20A's OpenOCD flashing, which left the image's last RRAM line unprogrammed.
 
 ## Build variants
 
@@ -188,7 +187,7 @@ The testability comes from the rules above, not from the language. The same laye
   - `CONFIG_REQUIRES_FULL_LIBCPP` links the full C++ library, and careless template use duplicates code.
   - Some standard-library features allocate or throw and must not be used: `std::function`, `std::string`, `std::vector`, `shared_ptr`, iostreams. With exceptions off, a throwing path aborts, and the throwing paths drag in the exception runtime: in a past project (v5 gripper), heap ownership, `std::function` and that runtime cost ~23 KB, against ~2 KB for the vtables themselves.
   - Virtual calls cannot be inlined, and every method of a used class is linked in, called or not. Moving from concept templates to interfaces here cost +392 B flash and +24 B RAM on the nRF54L15 (68 B of vtables; the rest is calls that are no longer inlined).
-  - Small costs creep in. For example, a non-const object holding a devicetree spec lives in RAM where a `const` C struct would sit in flash: `led_svc::Led`'s three `led_dt_spec`s cost 24 B of RAM.
+  - Small costs creep in. For example, a non-const object holding a devicetree spec lives in RAM where a `const` C struct would sit in flash: the former status LED's three `led_dt_spec`s cost 24 B of RAM.
 - **A dialect to enforce.** C++23 with no exceptions, no RTTI, no heap in production paths, and `constinit` globals. clang-tidy enforces part of this; review covers the rest.
 - **Toolchain coupling.** `std::expected` and other C++23 features depend on the Zephyr SDK's standard library version.
 - **People.** Embedded engineers are, on average, more fluent in C. Interfaces at every layer are familiar to most C++ engineers; template-heavy code would be harder to review and debug.
