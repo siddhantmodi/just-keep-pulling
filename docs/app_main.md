@@ -696,6 +696,117 @@ The UI manager's thread hands events to `Ui`, all that are queued before it draw
 
 `update_svc` follows firmware uploads over MCUmgr (Bluetooth, the XIAO only): MCUmgr's image callbacks (each chunk, start, image in, write failure) and Bluetooth disconnections feed a `firmware_update::Tracker` under a mutex, which publishes `channels::update` when something changes, at most once per percent. MCUmgr doesn't notice a phone leaving halfway, so a disconnection then is a failure; a resumed upload runs again. Once the image is in, it's marked for a test boot (`boot_request_upgrade( BOOT_UPGRADE_TEST )`) at once, before the phone's own test command, which MCUboot then ignores; `channels::update` says `restarting`, and the device restarts 2 s later unless the phone resets it first. The new image confirms itself in `main` once Bluetooth is up, so one that resets before goes back to the old. The device manager puts the device in `updating` (gestures ignored) and back on a failure, and the UI shows the progress.
 
+## zbus channels
+
+The channels are defined in `app_main/src/channels`; each observer adds itself with `ZBUS_CHAN_ADD_OBS` next to its own code. Every observer is a listener: the managers' copy the message into their queues, `ble_svc`'s submit a work item. One diagram per concern: publishers above the bus, observers below it (a component can be on both sides), and a dashed arrow for a read of the latest message without observing. Keep these in step with the code too.
+
+### Commands and the connection
+
+```mermaid
+flowchart TB
+    pub_ble_svc["ble_svc"]:::component
+    pub_debug_shell["debug_shell (debug builds)"]:::component
+    subgraph zbus [zbus]
+        progressor_command([progressor_command]):::channel
+        config_command([config_command]):::channel
+        ble([ble]):::channel
+    end
+    obs_measurement_manager["measurement_manager"]:::component
+    obs_power_manager["power_manager"]:::component
+    obs_ui_manager["ui_manager (with a display)"]:::component
+    pub_ble_svc --> progressor_command & config_command & ble
+    pub_debug_shell --> progressor_command & config_command
+    progressor_command --> obs_measurement_manager & obs_power_manager
+    config_command --> obs_measurement_manager & obs_power_manager
+    ble --> obs_measurement_manager & obs_power_manager & obs_ui_manager
+    classDef component fill:#e5e7eb,stroke:#9ca3af,color:#111827
+    classDef channel fill:#3b82f6,stroke:#1d4ed8,color:#ffffff
+    style zbus fill:#6d28d9,stroke:#6d28d9,color:#ffffff
+```
+
+### The measurement
+
+```mermaid
+flowchart TB
+    pub_measurement_manager["measurement_manager"]:::component
+    subgraph zbus [zbus]
+        tare_state([tare_state]):::channel
+        calibration_state([calibration_state]):::channel
+        force([force]):::channel
+        pull([pull]):::channel
+        measurement_state([measurement_state]):::channel
+    end
+    obs_device_manager["device_manager"]:::component
+    obs_ui_manager["ui_manager (with a display)"]:::component
+    obs_ble_svc["ble_svc"]:::component
+    obs_power_manager["power_manager"]:::component
+    pub_measurement_manager --> tare_state & calibration_state & force & pull & measurement_state
+    tare_state --> obs_device_manager & obs_ui_manager
+    calibration_state --> obs_device_manager & obs_ui_manager & obs_ble_svc
+    force --> obs_ui_manager
+    pull --> obs_power_manager
+    measurement_state --> obs_power_manager
+    classDef component fill:#e5e7eb,stroke:#9ca3af,color:#111827
+    classDef channel fill:#3b82f6,stroke:#1d4ed8,color:#ffffff
+    style zbus fill:#6d28d9,stroke:#6d28d9,color:#ffffff
+```
+
+### Battery and power
+
+```mermaid
+flowchart TB
+    pub_power_manager["power_manager"]:::component
+    subgraph zbus [zbus]
+        battery([battery]):::channel
+        power_state([power_state]):::channel
+    end
+    obs_power_manager["power_manager"]:::component
+    obs_device_manager["device_manager"]:::component
+    obs_ui_manager["ui_manager (with a display)"]:::component
+    obs_ble_svc["ble_svc"]:::component
+    obs_measurement_manager["measurement_manager"]:::component
+    obs_debug_shell["debug_shell (debug builds)"]:::component
+    pub_power_manager --> battery & power_state
+    battery --> obs_power_manager & obs_device_manager & obs_ui_manager & obs_ble_svc
+    battery -.-> obs_measurement_manager & obs_debug_shell
+    power_state --> obs_device_manager & obs_ui_manager
+    classDef component fill:#e5e7eb,stroke:#9ca3af,color:#111827
+    classDef channel fill:#3b82f6,stroke:#1d4ed8,color:#ffffff
+    style zbus fill:#6d28d9,stroke:#6d28d9,color:#ffffff
+```
+
+### The device: button, mode and updates
+
+```mermaid
+flowchart TB
+    pub_button_svc["button_svc"]:::component
+    pub_device_manager["device_manager"]:::component
+    pub_update_svc["update_svc"]:::component
+    subgraph zbus [zbus]
+        button([button]):::channel
+        device_mode([device_mode]):::channel
+        device_action([device_action]):::channel
+        update([update]):::channel
+    end
+    obs_device_manager["device_manager"]:::component
+    obs_power_manager["power_manager"]:::component
+    obs_measurement_manager["measurement_manager"]:::component
+    obs_ui_manager["ui_manager (with a display)"]:::component
+    pub_button_svc --> button
+    pub_device_manager --> device_mode & device_action
+    pub_update_svc --> update
+    button --> obs_device_manager & obs_power_manager
+    device_mode --> obs_ui_manager
+    device_mode -->|with a UI| obs_measurement_manager
+    device_action --> obs_measurement_manager & obs_power_manager & obs_ui_manager
+    update --> obs_device_manager & obs_power_manager & obs_ui_manager
+    classDef component fill:#e5e7eb,stroke:#9ca3af,color:#111827
+    classDef channel fill:#3b82f6,stroke:#1d4ed8,color:#ffffff
+    style zbus fill:#6d28d9,stroke:#6d28d9,color:#ffffff
+```
+
+Observers also read a channel where they need its message before the next publish: `device_manager` reads `battery` at start, for USB, and `ble_svc` reads `calibration_state` for a GATT read.
+
 ## Production wiring
 
 Each component's production file binds the concrete types (see `docs/architecture.md`, Component pattern):
