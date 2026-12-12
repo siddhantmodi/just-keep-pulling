@@ -131,7 +131,7 @@
 	lcd: ls013b7dh03@0 {
 		compatible = "sharp,ls0xx";
 		reg = <0>;
-		spi-max-frequency = <DT_FREQ_K(1100)>;
+		spi-max-frequency = <DT_FREQ_M(1)>;
 		width = <128>;
 		height = <128>;
 		disp-en-gpios = <&gpio1 30 GPIO_ACTIVE_HIGH>;
