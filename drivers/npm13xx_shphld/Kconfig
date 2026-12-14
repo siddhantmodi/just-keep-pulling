@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config JKP_NPM13XX_SHPHLD
+	bool "nPM13xx SHPHLD button"
+	default y
+	depends on DT_HAS_JKP_NPM13XX_SHPHLD_ENABLED && INPUT && MFD_NPM13XX
+	help
+	  Reports the nPM13xx's SHPHLD press and release events as an input key.

@@ -1,13 +1,84 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* native_sim has no die temperature sensor; use the repo's emulated one. */
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
 / {
-	aliases {
-		die-temp = &die_temp_emul;
+	chosen {
+		jkp,button = &buttons;
+		zephyr,display = &lcd;
 	};
 
-	die_temp_emul: die-temp-emul {
-		compatible = "jkp,temperature-emul";
-		millicelsius = <25370>;
+	aliases {
+		load-cell-adc = &load_cell_adc;
+		pmic-charger = &pmic_charger;
+		pmic-regulators = &pmic_regulators;
+	};
+
+	/* The Sharp LS013B7DH03's size; sim/display_sim.overlay shows it in a window. */
+	lcd: lcd {
+		compatible = "zephyr,dummy-dc";
+		width = <128>;
+		height = <128>;
+	};
+
+	/* The button on an emulated GPIO, which reads 0 (released) until set. */
+	buttons: buttons {
+		compatible = "gpio-keys";
+
+		button: button {
+			gpios = <&gpio0 15 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+};
+
+/* The board's SDL window and its touch input, which sim/display_sim.overlay turns on. */
+&sdl_dc {
+	status = "disabled";
+};
+
+&input_sdl_touch {
+	status = "disabled";
+};
+
+/* An emulated ADS1220 on native_sim's SPI emulator bus, /DRDY on an emulated GPIO. */
+
+&spi0 {
+	load_cell_adc: ads1220@0 {
+		compatible = "jkp,ads1220";
+		reg = <0>;
+		spi-max-frequency = <2000000>;
+		drdy-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+		low-side-power-switch;
+	};
+};
+
+/*
+ * An emulated nPM1300 on native_sim's I2C emulator bus, configured as on the
+ * XIAO, its interrupt line on an emulated GPIO; Zephyr's own drivers run
+ * against it. The battery reads 3750 mV.
+ */
+&i2c0 {
+	pmic: npm1300@6b {
+		compatible = "nordic,npm1300";
+		reg = <0x6b>;
+		pmic-int-pin = <1>;
+		host-int-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+
+		pmic_charger: charger {
+			compatible = "nordic,npm1300-charger";
+			term-microvolt = <4200000>;
+			current-microamp = <500000>;
+			dischg-limit-microamp = <1000000>;
+			vbus-limit-microamp = <500000>;
+			/* No thermistor, as on the XIAO. */
+			thermistor-ohms = <0>;
+			thermistor-beta = <3380>;
+			charging-enable;
+		};
+
+		pmic_regulators: regulators {
+			compatible = "nordic,npm1300-regulator";
+		};
 	};
 };

@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config APP_UI_MANAGER
+	bool "UI manager"
+	depends on ZBUS && LVGL && SETTINGS && !LV_Z_AUTO_INIT && !LV_Z_RUN_LVGL_ON_WORKQUEUE
+	select JKP_UI_ASSETS
+	help
+	  Starts LVGL on the display, then draws the UI from its thread, the
+	  only thread that calls LVGL afterwards.
+
+if APP_UI_MANAGER
+
+config APP_UI_MANAGER_STACK_SIZE
+	int "UI manager thread stack size"
+	default 4096
+
+config APP_UI_MANAGER_PRIORITY
+	int "UI manager thread priority"
+	default 8
+	help
+	  Below the other application threads: drawing can wait for sampling
+	  and power management.
+
+config APP_UI_MANAGER_QUEUE_DEPTH
+	int "UI manager event queue depth"
+	default 16
+	help
+	  Events waiting for the manager thread. When full, new events are
+	  dropped (and counted) rather than blocking the publisher.
+
+endif # APP_UI_MANAGER
+
+# Outside "if APP_UI_MANAGER" so a unit test gets the log level too.
+module = APP_UI_MANAGER
+module-str = ui_manager
+source "subsys/logging/Kconfig.template.log_config"

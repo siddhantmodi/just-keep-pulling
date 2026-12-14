@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include "../boards/xiao_nrf54lm20a_partitions.dtsi"
+
+/* This file replaces MCUboot's own app.overlay, which only sets this. */
+/ {
+	chosen {
+		zephyr,code-partition = &boot_partition;
+	};
+};

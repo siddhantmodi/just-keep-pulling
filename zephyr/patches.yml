@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Patches to west projects, applied by west_setup.sh with "west patch apply"
+# (schema: zephyr/scripts/schemas/patch-schema.yml). Each is meant to go
+# upstream; drop it once the NCS version we use includes it. "module" is the
+# project's path in the workspace (dependencies live in deps/).
+#
+# After editing a patch: update its sha256sum (sha256sum <file>).
+
+patches:
+  - path: zephyr/0002-boards-seeed-xiao_nrf54lm20a-commit-rram-write-buffer.patch
+    sha256sum: cd329a4e5e7da2db0fd472caa9181b4552097b90cf06e21877348baffc69bfab
+    module: deps/zephyr
+    author: Siddhant Modi
+    email: siddhant.modi@gmail.com
+    date: 2026-11-08
+    upstreamable: false
+    comments: |
+      The XIAO nRF54LM20A's OpenOCD load left the image's last RRAM line
+      unprogrammed. Backport of Zephyr ca77b788f93a; drop once NCS's
+      Zephyr includes it.

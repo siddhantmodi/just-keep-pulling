@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* LVGL needs a zephyr,display; the test draws on its own. */
+/ {
+	chosen {
+		zephyr,display = &lcd;
+	};
+
+	lcd: lcd {
+		compatible = "zephyr,dummy-dc";
+		width = <128>;
+		height = <128>;
+	};
+};
+
+&sdl_dc {
+	status = "disabled";
+};
+
+&input_sdl_touch {
+	status = "disabled";
+};

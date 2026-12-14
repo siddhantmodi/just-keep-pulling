@@ -1,0 +1,12 @@
+tests:
+  # JKP_UPDATE_SCREENS=1 in the environment rewrites screens/*.png.
+  app_main.ui_manager.unit:
+    harness: gtest
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    tags:
+      - unit
+      - ui_manager

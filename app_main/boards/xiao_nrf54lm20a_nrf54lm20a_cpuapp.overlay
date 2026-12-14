@@ -1,0 +1,183 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "xiao_nrf54lm20a_partitions.dtsi"
+
+/ {
+	chosen {
+		jkp,button = &pmic_shphld;
+		zephyr,display = &lcd;
+		zephyr,bt-hci = &bt_hci_sdc;
+	};
+
+	aliases {
+		load-cell-adc = &load_cell_adc;
+		pmic-charger = &pmic_charger;
+		pmic-regulators = &pmic_regulators;
+	};
+
+	/* The RGB LED is unused. */
+	leds {
+		status = "disabled";
+	};
+
+	pwmleds {
+		status = "disabled";
+	};
+};
+
+&pinctrl {
+	/* Rev2 swaps MOSI and MISO from Seeed's. */
+	spi23_default {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 4)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 5)>,
+				<NRF_PSEL(SPIM_MISO, 1, 6)>;
+		};
+	};
+
+	spi23_sleep {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 4)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 5)>,
+				<NRF_PSEL(SPIM_MISO, 1, 6)>;
+			low-power-enable;
+		};
+	};
+
+	spi22_default: spi22_default {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 3)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 7)>;
+		};
+	};
+
+	spi22_sleep: spi22_sleep {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 3)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 7)>;
+			low-power-enable;
+		};
+	};
+};
+
+/* Pins from Seeed's current board files; the NCS copy is out of date. */
+&pmic_i2c {
+	sda-gpios = <&gpio1 18 GPIO_ACTIVE_HIGH>;
+	scl-gpios = <&gpio1 17 GPIO_ACTIVE_HIGH>;
+};
+
+&pmic {
+	pmic-int-pin = <1>;
+	host-int-gpios = <&gpio1 26 GPIO_ACTIVE_HIGH>;
+
+	pmic_shphld: shphld {
+		compatible = "jkp,npm13xx-shphld";
+		zephyr,code = <INPUT_KEY_POWER>;
+	};
+
+	pmic_regulators: regulators {
+		/* Powers the nRF54LM20A. */
+		vsys_3v3: BUCK2 {
+			regulator-always-on;
+			regulator-min-microvolt = <3300000>;
+			regulator-max-microvolt = <3300000>;
+		};
+
+		/* Only feeds the IMU and microphone, not fitted. */
+		LDO1 {
+			/delete-property/ regulator-boot-on;
+			regulator-boot-off;
+		};
+	};
+
+	pmic_leds: leds {
+		compatible = "nordic,npm1300-led";
+		nordic,led0-mode = "error";
+		nordic,led1-mode = "charging";
+		nordic,led2-mode = "host";
+	};
+};
+
+/* 1000 mAh LiPo at 0.5C. */
+&pmic_charger {
+	term-microvolt = <4200000>;
+	current-microamp = <500000>;
+	/* The lowest limit gives the finest current readings. */
+	dischg-limit-microamp = <200000>;
+	/* No NTC fitted: charge without temperature limits. */
+	thermistor-ohms = <0>;
+	thermistor-beta = <3380>;
+};
+
+&spi23 {
+	cs-gpios = <&gpio1 9 GPIO_ACTIVE_LOW>;
+
+	load_cell_adc: ads1220@0 {
+		compatible = "jkp,ads1220";
+		reg = <0>;
+		spi-max-frequency = <2000000>;
+		drdy-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
+		low-side-power-switch;
+	};
+};
+
+&spi22 {
+	status = "okay";
+	pinctrl-0 = <&spi22_default>;
+	pinctrl-1 = <&spi22_sleep>;
+	pinctrl-names = "default", "sleep";
+	cs-gpios = <&gpio1 8 GPIO_ACTIVE_HIGH>;
+
+	lcd: ls013b7dh03@0 {
+		compatible = "sharp,ls0xx";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(1)>;
+		width = <128>;
+		height = <128>;
+		disp-en-gpios = <&gpio1 30 GPIO_ACTIVE_HIGH>;
+		extcomin-gpios = <&gpio1 29 GPIO_ACTIVE_HIGH>;
+		extcomin-frequency = <60>;
+	};
+};
+
+/* Not fitted on the plain XIAO. */
+&i2c30 {
+	status = "disabled";
+};
+
+&lsm6ds3tr_c {
+	status = "disabled";
+};
+
+/* Their pins carry Rev2's ADC /CS and display. */
+&uart21 {
+	status = "disabled";
+};
+
+&i2c22 {
+	status = "disabled";
+};
+
+/* Unused; enabled so runtime PM keeps it in deep power-down. */
+&py25q64 {
+	status = "okay";
+	zephyr,pm-device-runtime-auto;
+};
+
+/* SoftDevice Controller instead of Seeed's Zephyr link layer; its MPSL needs the clocks below. */
+&bt_hci_controller {
+	status = "disabled";
+};
+
+&xo {
+	status = "okay";
+};
+
+&lfclk {
+	status = "okay";
+};
+
+&xo24m {
+	status = "okay";
+};

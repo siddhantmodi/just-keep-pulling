@@ -1,19 +1,36 @@
 # SPDX-License-Identifier: Apache-2.0
 
+# nRF Cloud shows VERSION as the display does; first, so it beats Memfault's "x.y.z+0" default.
+configdefault MEMFAULT_NCS_FW_VERSION
+	default "$(APPVERSION)"
+
 menu "Zephyr"
 source "Kconfig.zephyr"
 endmenu
+
+# Debug builds: a stack overflow faults instead of corrupting the memory next to it, where the CPU can tell.
+configdefault HW_STACK_PROTECTION
+	default y if ASSERT
 
 module = APP_MAIN
 module-str = app_main
 source "subsys/logging/Kconfig.template.log_config"
 
 menu "Services"
-rsource "src/services/led_svc/Kconfig"
-rsource "src/services/temp_svc/Kconfig"
+rsource "src/services/identity_svc/Kconfig"
+rsource "src/services/load_cell_svc/Kconfig"
 rsource "src/services/ble_svc/Kconfig"
+rsource "src/services/pmic_svc/Kconfig"
+rsource "src/services/button_svc/Kconfig"
+rsource "src/services/update_svc/Kconfig"
 endmenu
 
 menu "Managers"
-rsource "src/managers/app_manager/Kconfig"
+rsource "src/managers/device_manager/Kconfig"
+rsource "src/managers/measurement_manager/Kconfig"
+rsource "src/managers/power_manager/Kconfig"
+rsource "src/managers/ui_manager/Kconfig"
 endmenu
+
+rsource "src/debug_shell/Kconfig"
+rsource "src/emulated_load/Kconfig"

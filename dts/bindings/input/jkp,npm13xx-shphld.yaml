@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  The nPM13xx's SHPHLD (ship hold) pin as a button, driven by this repo's
+  driver: the PMIC's press and release events are reported as an input key.
+  A child of the PMIC node, which needs host-int-gpios and pmic-int-pin for
+  Zephyr's nPM13xx MFD driver to deliver the events. Debounced by the PMIC.
+
+compatible: "jkp,npm13xx-shphld"
+
+properties:
+  zephyr,code:
+    type: int
+    required: true
+    description: The key code reported, from dt-bindings/input/input-event-codes.h.

@@ -4,3 +4,4 @@
 
 rsource "drivers/Kconfig"
 rsource "lib/Kconfig"
+rsource "ui/Kconfig"
