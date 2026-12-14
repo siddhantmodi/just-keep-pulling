@@ -127,5 +127,14 @@ jobs:
           memfault upload-ota-payload --hardware-version "$hardware" --software-type "$software" \
             --software-version "$version" "firmware/$PREFIX-update.bin"
 
+          # The CLI skips an upload when the release already has one, even a different file.
+          stored=$(curl -fsS -u ":$MEMFAULT_ORG_TOKEN" \
+            "https://api.memfault.com/api/v0/organizations/$MEMFAULT_ORG/projects/$MEMFAULT_PROJECT/releases/$version" \
+            | jq -r --arg hw "$hardware" '.data.artifacts[] | select(.hardware_version.name == $hw) | .md5')
+          if [ "$stored" != "$(md5sum < "firmware/$PREFIX-update.bin" | cut -d' ' -f1)" ]; then
+            echo "::error::nRF Cloud's release $version holds a different update: delete it there and run again"
+            exit 1
+          fi
+
       - name: Publish the release
         run: gh release create "$TAG" firmware/* --target "$SHA" --title "$TAG" --generate-notes $PRERELEASE
