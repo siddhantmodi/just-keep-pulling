@@ -98,5 +98,34 @@ jobs:
             exit 1
           fi
 
+      # nRF Cloud gets the same update and its symbols; activating it for a cohort stays a click there.
+      - name: Upload to nRF Cloud
+        shell: bash
+        env:
+          MEMFAULT_ORG_TOKEN: ${{ secrets.MEMFAULT_ORG_TOKEN }}
+          MEMFAULT_ORG: ${{ vars.MEMFAULT_ORG }}
+          MEMFAULT_PROJECT: ${{ vars.MEMFAULT_PROJECT }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MEMFAULT_ORG_TOKEN" ] || [ -z "$MEMFAULT_ORG" ] || [ -z "$MEMFAULT_PROJECT" ]; then
+            echo "::error::set the MEMFAULT_ORG_TOKEN secret and the MEMFAULT_ORG and MEMFAULT_PROJECT variables"
+            exit 1
+          fi
+
+          # What devices report, from the build's own configuration.
+          setting() { sed -n "s/^CONFIG_MEMFAULT_NCS_$1=\"\(.*\)\"$/\1/p" "firmware/$PREFIX.config"; }
+          hardware=$(setting HW_VERSION)
+          software=$(setting FW_TYPE)
+          version=$(setting FW_VERSION)
+          if [ -z "$hardware" ] || [ -z "$software" ] || [ "v$version" != "$TAG" ]; then
+            echo "::error::the build reports hardware '$hardware', software '$software', version '$version'; expected $TAG"
+            exit 1
+          fi
+
+          memfault() { pipx run --spec memfault-cli==1.13.0 memfault "$@"; }
+          memfault upload-mcu-symbols "firmware/$PREFIX.elf"
+          memfault upload-ota-payload --hardware-version "$hardware" --software-type "$software" \
+            --software-version "$version" "firmware/$PREFIX-update.bin"
+
       - name: Publish the release
         run: gh release create "$TAG" firmware/* --target "$SHA" --title "$TAG" --generate-notes $PRERELEASE
