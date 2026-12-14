@@ -180,10 +180,10 @@ jobs:
         with:
           ccache-key: build-${{ matrix.app }}-${{ matrix.board_name }}-${{ matrix.variant }}
 
-      # Pushes to main sign with our key; other builds (pull requests, which
-      # cannot read secrets) use MCUboot's public development key.
+      # Release builds pushed to main sign with our key; debug builds and pull requests
+      # (which cannot read secrets) use MCUboot's public development key.
       - name: Use the release signing key
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.variant == 'release'
         shell: bash
         env:
           MCUBOOT_SIGNING_KEY: ${{ secrets.MCUBOOT_SIGNING_KEY }}
@@ -205,8 +205,8 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/mcuboot-signing-key.pem"
 
-      - name: Check pushes are not signed with the development key
-        if: github.event_name == 'push'
+      - name: Check release pushes are not signed with the development key
+        if: github.event_name == 'push' && matrix.variant == 'release'
         shell: bash
         run: |
           if grep -q 'root-ed25519.pem' "$BUILD_DIR/mcuboot/zephyr/.config"; then

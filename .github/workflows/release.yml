@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Run by hand: releases a branch's head commit as v<app_main/VERSION>, with the
+# firmware CI built and signed for that commit, once it passes the checks below.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to release
+        required: true
+        default: main
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  ARTIFACT: firmware-app_main-xiao_nrf54lm20a-release
+  PREFIX: app_main-xiao_nrf54lm20a-release
+  RELEASE_KEY: .github/mcuboot-release-key.pub.pem
+
+jobs:
+  release:
+    name: Release ${{ inputs.branch }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.branch }}
+
+      - name: Read the version
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          field() { sed -n "s/^$1 *= *//p" app_main/VERSION; }
+          version="$(field VERSION_MAJOR).$(field VERSION_MINOR).$(field PATCHLEVEL)"
+          extra="$(field EXTRAVERSION)"
+          tag="v$version${extra:+-$extra}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "::error::$tag already exists: bump app_main/VERSION"
+            exit 1
+          fi
+
+          {
+            echo "SHA=$sha"
+            echo "TAG=$tag"
+            echo "IMAGE_VERSION=$version+$(field VERSION_TWEAK)"
+            echo "PRERELEASE=${extra:+--prerelease}"
+          } >> "$GITHUB_ENV"
+
+      # Only CI's push runs are signed with the release key.
+      - name: Find CI's run for the commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=$(gh run list --workflow ci.yml --commit "$SHA" --event push --limit 1 \
+            --json databaseId,status,conclusion --jq '.[] | "\(.databaseId) \(.status) \(.conclusion)"')
+          if [ -z "$run" ]; then
+            echo "::error::CI has not built $SHA for a push"
+            exit 1
+          fi
+
+          read -r id status conclusion <<< "$run"
+          if [ "$conclusion" != success ]; then
+            echo "::error::CI's run $id for $SHA is $status${conclusion:+ ($conclusion)}"
+            exit 1
+          fi
+
+          echo "RUN_ID=$id" >> "$GITHUB_ENV"
+
+      - name: Download the firmware
+        run: gh run download "$RUN_ID" --name "$ARTIFACT" --dir firmware
+
+      - name: Check the firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd firmware && sha256sum --check --strict SHA256SUMS)
+          pipx run --spec imgtool==2.5.2 imgtool verify -k "$RELEASE_KEY" "firmware/$PREFIX-update.bin" | tee verify.log
+          if ! grep -qx "Image version: $IMAGE_VERSION" verify.log; then
+            echo "::error::the update is not version $IMAGE_VERSION"
+            exit 1
+          fi
+
+          # Boards are set up from the merged hex, so its MCUboot must hold the release key.
+          objcopy -I ihex -O binary "firmware/$PREFIX-merged.hex" merged.bin
+          od -An -v -tx1 merged.bin | tr -d ' \n' > merged.txt
+          key=$(openssl pkey -pubin -in "$RELEASE_KEY" -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
+          if ! grep -q "$key" merged.txt; then
+            echo "::error::MCUboot in the merged hex does not hold the release key"
+            exit 1
+          fi
+
+      - name: Publish the release
+        run: gh release create "$TAG" firmware/* --target "$SHA" --title "$TAG" --generate-notes $PRERELEASE

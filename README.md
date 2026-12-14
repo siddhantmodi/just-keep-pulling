@@ -108,7 +108,7 @@ The west workspace topdir is the **parent** of this repo; dependencies live in `
 
 From the workspace topdir (`/home/user/workspace` in the devcontainer):
 
-On the XIAO, every build includes MCUboot, and `west flash` writes it and the signed app. Local builds are signed with MCUboot's public development key; CI signs pushes to `main` with ours (the `MCUBOOT_SIGNING_KEY` secret). A board accepts updates signed with the key its MCUboot was built with, so switching between local and CI images means flashing over the debug port.
+On the XIAO, every build includes MCUboot, and `west flash` writes it and the signed app. Local builds, and CI's debug builds and pull requests, are signed with MCUboot's public development key; CI signs release builds pushed to `main` with ours (the `MCUBOOT_SIGNING_KEY` secret, whose public half is `.github/mcuboot-release-key.pub.pem`). A board accepts updates signed with the key its MCUboot was built with, so switching between development and release images means flashing over the debug port.
 
 Updates over Bluetooth use the standard SMP service, e.g. from nRF Connect Device Manager with `dfu_application.zip` or `app_main/zephyr/zephyr.signed.bin`. A new image runs on trial: `main()` confirms it once Bluetooth is up, and if it fails before that, MCUboot goes back to the previous image at the next reset.
 
@@ -191,4 +191,8 @@ scripts/run_clang_tidy.py
 | `unit` | Twister unit tests on `native_sim/native/64` with coverage, ASan and UBSan, then the Zephyr tests that come with `zephyr/patches.yml`; uploads results and the coverage report |
 | `integration` | Twister integration tests (Bumble over BLE) on `native_sim/native/64` after `unit`; uploads results and app logs |
 | `tidy` | `scripts/run_clang_tidy.py` for each app |
-| `build` | Builds each app for its boards once the checks pass (release, and debug for `app_main`; fails if a release build has the shell). Pushes to `main` are signed with the `MCUBOOT_SIGNING_KEY` secret (and fail if it is missing), pull requests with MCUboot's development key. Uploads MCUboot and the app merged into one `.hex` (for the debug port), the update (`-update.bin`, `-update.zip`), the `.elf`, `.config` and checksums |
+| `build` | Builds each app for its boards once the checks pass (release, and debug for `app_main`; fails if a release build has the shell). Release builds pushed to `main` are signed with the `MCUBOOT_SIGNING_KEY` secret (and fail if it is missing or MCUboot has the development key); debug builds and pull requests use MCUboot's development key. Uploads MCUboot and the app merged into one `.hex` (for the debug port), the update (`-update.bin`, `-update.zip`), the `.elf`, `.config` and checksums |
+
+## Releases
+
+`.github/workflows/release.yml` is run by hand (Actions → Release → Run workflow, or `gh workflow run release.yml -f branch=main`) and releases the branch's head commit as `v<version>` from `app_main/VERSION` (a pre-release if `EXTRAVERSION` is set). It stops if the tag exists, or if CI's push run for that commit did not pass. It then checks that the release firmware from that run is signed with the release key, has that version, and that MCUboot in its merged `.hex` holds the release key. If so, it tags the commit and publishes the files with notes from the commits since the last release. CI keeps its files for 90 days, so release from a recent run.
