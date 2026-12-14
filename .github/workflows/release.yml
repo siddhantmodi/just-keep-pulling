@@ -4,13 +4,9 @@
 # firmware CI built and signed for that commit, once it passes the checks below.
 name: Release
 
+# Releases the branch picked in "Use workflow from".
 on:
   workflow_dispatch:
-    inputs:
-      branch:
-        description: Branch to release
-        required: true
-        default: main
 
 permissions:
   contents: write
@@ -27,12 +23,10 @@ env:
 
 jobs:
   release:
-    name: Release ${{ inputs.branch }}
+    name: Release ${{ github.ref_name }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.branch }}
 
       - name: Read the version
         shell: bash
