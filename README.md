@@ -112,12 +112,14 @@ On the XIAO, every build includes MCUboot, and `west flash` writes it and the si
 
 Updates over Bluetooth use the standard SMP service, e.g. from nRF Connect Device Manager with `dfu_application.zip` or `app_main/zephyr/zephyr.signed.bin`. A new image runs on trial: `main()` confirms it once Bluetooth is up, and if it fails before that, MCUboot goes back to the previous image at the next reset.
 
+XIAO builds include Memfault for nRF Cloud: nRF Connect Device Manager reads the device's serial (its device ID), version (`app_main/VERSION`) and Memfault project key over SMP, and offers the updates published in nRF Cloud. Local builds have no project key unless given one (`-- -Dapp_main_CONFIG_MEMFAULT_PROJECT_KEY=\"<key>\"`); CI's release builds pushed to `main` get the `MEMFAULT_PROJECT_KEY` secret. A build with a key warns that the deprecated `CONFIG_MEMFAULT_NCS_PROJECT_KEY` is set: NCS defaults it to the key and Memfault's MCUmgr group reads it, so leave it.
+
 ```sh
 # Release build (no logging, no shell)
 west build -b xiao_nrf54lm20a/nrf54lm20a/cpuapp -d build/app_main just-keep-pulling/app_main
 west flash -d build/app_main
 
-# Debug build: adds logging (with the reset cause at boot) and the shell on the console UART, with "jkp" commands:
+# Debug build: adds logging and the shell on the console UART, with "jkp" commands:
 # id, rate, battery, and tare, measure <s> and calibrate <kg>|reset, which act as the app would and log the results
 west build -b xiao_nrf54lm20a/nrf54lm20a/cpuapp -d build/app_main-debug just-keep-pulling/app_main -- -DEXTRA_CONF_FILE=debug.conf
 
@@ -191,7 +193,7 @@ scripts/run_clang_tidy.py
 | `unit` | Twister unit tests on `native_sim/native/64` with coverage, ASan and UBSan, then the Zephyr tests that come with `zephyr/patches.yml`; uploads results and the coverage report |
 | `integration` | Twister integration tests (Bumble over BLE) on `native_sim/native/64` after `unit`; uploads results and app logs |
 | `tidy` | `scripts/run_clang_tidy.py` for each app |
-| `build` | Builds each app for its boards once the checks pass (release, and debug for `app_main`; fails if a release build has the shell). Release builds pushed to `main` are signed with the `MCUBOOT_SIGNING_KEY` secret (and fail if it is missing or MCUboot has the development key); debug builds and pull requests use MCUboot's development key. Uploads MCUboot and the app merged into one `.hex` (for the debug port), the update (`-update.bin`, `-update.zip`), the `.elf`, `.config` and checksums |
+| `build` | Builds each app for its boards once the checks pass (release, and debug for `app_main`; fails if a release build has the shell). Release builds pushed to `main` are signed with the `MCUBOOT_SIGNING_KEY` secret and get the `MEMFAULT_PROJECT_KEY` one (and fail if either is missing or MCUboot has the development key); debug builds and pull requests use MCUboot's development key. Uploads MCUboot and the app merged into one `.hex` (for the debug port), the update (`-update.bin`, `-update.zip`), the `.elf`, `.config` and checksums |
 
 ## Releases
 

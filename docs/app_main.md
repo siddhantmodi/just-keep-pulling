@@ -813,7 +813,7 @@ Each component's production file binds the concrete types (see `docs/architectur
 
 | Accessor | Instance | Bound to |
 |---|---|---|
-| `identity_svc::identity()` | `Identity` | settings key `identity/id` |
+| `identity_svc::identity()` | `Identity` | settings key `identity/id`; on the XIAO, `main` gives the ID to Memfault as the device's serial (`memfault_ncs_device_id_set`) |
 | `device_manager::start()` | `device_model::Device` in `device_manager.cpp`, built on first use | the battery channel as `power_manager::start()` left it; the settling time from Kconfig; thread priority 6 |
 | `measurement_manager::start()` | `Measurement` in `measurement_manager.cpp`, built on first use | `load_cell()`, `client()`, and the device ID as at boot; thread priority 2. Started only if the load cell did |
 | `power_manager::start( pmic_ready )` | `Power` and `Activity` in `power_manager.cpp`, built on first use; `Gauge` on `hal::zephyr::NrfFuelGauge` (`CONFIG_NRF_FUEL_GAUGE`, the XIAO) or `CurveGauge` | `pmic()` (battery checks and power-off only if the PMIC started; otherwise a long press says `power_off_failed`), `client()`; idle timeouts from Kconfig; the charger's current and termination settings from devicetree; thread priority 7 |

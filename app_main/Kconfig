@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
+# nRF Cloud shows VERSION as the display does; first, so it beats Memfault's "x.y.z+0" default.
+configdefault MEMFAULT_NCS_FW_VERSION
+	default "$(APPVERSION)"
+
 menu "Zephyr"
 source "Kconfig.zephyr"
 endmenu

@@ -198,8 +198,23 @@ jobs:
           echo "SB_CONFIG_BOOT_SIGNATURE_KEY_FILE=\"$key\"" > "$RUNNER_TEMP/signing.conf"
           echo "SIGNING_ARGS=-DSB_EXTRA_CONF_FILE=$RUNNER_TEMP/signing.conf" >> "$GITHUB_ENV"
 
+      # nRF Cloud offers its updates to release builds, the ones signed with our key.
+      - name: Use the Memfault project key
+        if: github.event_name == 'push' && matrix.variant == 'release'
+        shell: bash
+        env:
+          MEMFAULT_PROJECT_KEY: ${{ secrets.MEMFAULT_PROJECT_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MEMFAULT_PROJECT_KEY" ]; then
+            echo "::error::the MEMFAULT_PROJECT_KEY secret is not set"
+            exit 1
+          fi
+
+          echo "PROJECT_KEY_ARGS=-D${{ matrix.app }}_CONFIG_MEMFAULT_PROJECT_KEY=\"$MEMFAULT_PROJECT_KEY\"" >> "$GITHUB_ENV"
+
       - name: Build firmware
-        run: west build -p always -b ${{ matrix.board }} -d "$BUILD_DIR" ${{ matrix.app }} -- ${{ matrix.cmake_args }} ${SIGNING_ARGS:-}
+        run: west build -p always -b ${{ matrix.board }} -d "$BUILD_DIR" ${{ matrix.app }} -- ${{ matrix.cmake_args }} ${SIGNING_ARGS:-} ${PROJECT_KEY_ARGS:-}
 
       - name: Remove the signing key
         if: always()

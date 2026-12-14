@@ -11,6 +11,8 @@ manifest:
       url-base: https://github.com/nrfconnect
     - name: google
       url-base: https://github.com/google
+    - name: memfault
+      url-base: https://github.com/memfault
 
   projects:
     - name: nrf
@@ -44,6 +46,12 @@ manifest:
           # - qcbor
           # - t_cose
           # - psa-arch-tests
+
+    # Memfault (nRF Cloud). NCS pins 1.45.0; 1.48.0 is the first whose RRAM crash storage builds here.
+    - name: memfault-firmware-sdk
+      remote: memfault
+      revision: 1.48.0
+      path: deps/modules/lib/memfault-firmware-sdk
 
     # Test-only: GoogleTest/GMock for native_sim unit tests. Built by lib/gtest
     # when CONFIG_GTEST=y; never linked into a board image.
