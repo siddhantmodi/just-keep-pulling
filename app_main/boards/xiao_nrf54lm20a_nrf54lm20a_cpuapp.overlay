@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "xiao_nrf54lm20a_partitions.dtsi"
 
 / {
 	chosen {
